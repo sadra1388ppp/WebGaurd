@@ -9,7 +9,6 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using MySqlConnector;
 
@@ -56,8 +55,8 @@ public partial class MainWindow : Window
             var count = await db.Websites.CountAsync();
 
             await db.Database.CloseConnectionAsync();
-
             StatusText.Text = $"Connected to {database}. {count} website(s) saved.";
+            await RefreshDashboardAsync();
             _monitorTimer.Start();
 
             if (count > 0)
@@ -79,49 +78,32 @@ public partial class MainWindow : Window
         await CheckWebsiteAsync(true);
     }
 
-    private async void Events_Click(object sender, RoutedEventArgs e)
+    private async void ScanNow_Click(object sender, RoutedEventArgs e)
+    {
+        await MonitorSavedWebsitesAsync();
+    }
+
+    private async void ReviewAlerts_Click(object sender, RoutedEventArgs e)
     {
         try
         {
             await using var db = new WebGaurdDbContext();
             await PrepareDatabaseAsync(db);
 
-            var events = await db.DetectionEvents
-                .OrderByDescending(x => x.DetectedAt)
-                .Take(15)
+            var alerts = await db.DetectionEvents
+                .Where(x => x.EventType == "PotentialDefacement" && !x.IsAcknowledged)
                 .ToListAsync();
 
-            if (events.Count == 0)
-            {
-                MessageBox.Show("No detection events have been recorded yet.",
-                    "WebGaurd Events", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
+            foreach (var alert in alerts)
+                alert.IsAcknowledged = true;
 
-            var message = string.Join(Environment.NewLine + Environment.NewLine,
-                events.Select(x =>
-                    $"[{(x.IsAcknowledged ? "Reviewed" : "NEW")}] {x.Severity} - {x.EventType}\n" +
-                    $"{x.WebsiteUrl}\n{x.DetectedAt.ToLocalTime():g}\n{x.Details}"));
-
-            var answer = MessageBox.Show(
-                message + Environment.NewLine + Environment.NewLine +
-                "Mark these events as reviewed?",
-                "Recent WebGaurd Events",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Information);
-
-            if (answer == MessageBoxResult.Yes)
-            {
-                foreach (var item in events)
-                    item.IsAcknowledged = true;
-
-                await db.SaveChangesAsync();
-                StatusText.Text = $"{events.Count} event(s) marked as reviewed.";
-            }
+            await db.SaveChangesAsync();
+            StatusText.Text = $"{alerts.Count} alert(s) marked as reviewed.";
+            await RefreshDashboardAsync();
         }
         catch (Exception ex)
         {
-            ShowError("EVENT HISTORY ERROR", ex);
+            ShowError("REVIEW ERROR", ex);
         }
     }
 
@@ -155,6 +137,7 @@ public partial class MainWindow : Window
         {
             _isBusy = false;
             SetButtons(true);
+            await RefreshDashboardAsync();
         }
     }
 
@@ -163,8 +146,7 @@ public partial class MainWindow : Window
         await using var db = new WebGaurdDbContext();
         await PrepareDatabaseAsync(db);
 
-        var website = await db.Websites.SingleOrDefaultAsync(
-            x => x.Url == uri.AbsoluteUri);
+        var website = await db.Websites.SingleOrDefaultAsync(x => x.Url == uri.AbsoluteUri);
 
         HttpResponseMessage response;
 
@@ -174,18 +156,17 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            var now = DateTime.UtcNow;
+            var message = ex.GetBaseException().Message;
 
             if (website is not null)
             {
-                website.LastCheckedAt = now;
+                website.LastCheckedAt = DateTime.UtcNow;
                 await AddEventAsync(db, uri.AbsoluteUri, "ConnectionError", "Warning",
-                    ex.GetBaseException().Message, website.BaselineHash,
-                    HashText(ex.GetBaseException().Message));
+                    message, website.BaselineHash, HashText(message));
                 await db.SaveChangesAsync();
             }
 
-            return $"WEBSITE CONNECTION ERROR: {ex.GetBaseException().Message}";
+            return $"WEBSITE CONNECTION ERROR: {message}";
         }
 
         using (response)
@@ -207,30 +188,26 @@ public partial class MainWindow : Window
                     await db.SaveChangesAsync();
                 }
 
-                return $"WEBSITE ERROR: {responseInfo}. Baseline was not changed.";
+                return $"WEBSITE ERROR: {responseInfo}. Approved baseline was kept.";
             }
 
             var body = await response.Content.ReadAsStringAsync();
-            var normalizedBody = Regex.Replace(body, @"\s+", " ").Trim();
-            var titleMatch = Regex.Match(body, @"<title\b[^>]*>(.*?)</title>",
-                RegexOptions.IgnoreCase | RegexOptions.Singleline);
-            var title = titleMatch.Success
-                ? Regex.Replace(WebUtility.HtmlDecode(titleMatch.Groups[1].Value), @"\s+", " ").Trim()
-                : "(no page title)";
+            var pageText = ExtractPageText(body);
             var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
-            var page = $"{(int)response.StatusCode}|{location}|{contentType}|{title}|{normalizedBody}";
-            var hash = HashText(page);
+            var pageHash = HashText($"{(int)response.StatusCode}|{location}|{contentType}|{pageText}");
 
             if (website is null)
             {
                 db.Websites.Add(new Website
                 {
                     Url = uri.AbsoluteUri,
-                    BaselineHash = hash,
+                    BaselineHash = pageHash,
                     BaselineCreatedAt = now,
                     LastCheckedAt = now
                 });
 
+                await AddEventAsync(db, uri.AbsoluteUri, "BaselineCreated", "Info",
+                    pageText, "", pageHash);
                 await db.SaveChangesAsync();
                 return $"Baseline saved. {responseInfo}";
             }
@@ -240,18 +217,31 @@ public partial class MainWindow : Window
             if (updateBaseline)
             {
                 var oldHash = website.BaselineHash;
-                website.BaselineHash = hash;
+                website.BaselineHash = pageHash;
                 website.BaselineCreatedAt = now;
 
                 await AddEventAsync(db, uri.AbsoluteUri, "BaselineUpdated", "Info",
-                    $"The approved baseline was updated. Page title: {title}",
-                    oldHash, hash);
-
+                    pageText, oldHash, pageHash);
                 await db.SaveChangesAsync();
-                return $"Baseline updated. {responseInfo}";
+                return $"Baseline updated and approved. {responseInfo}";
             }
 
-            if (website.BaselineHash == hash)
+            var baseline = await db.DetectionEvents
+                .Where(x => x.WebsiteUrl == uri.AbsoluteUri &&
+                    (x.EventType == "BaselineCreated" || x.EventType == "BaselineUpdated"))
+                .OrderByDescending(x => x.DetectedAt)
+                .FirstOrDefaultAsync();
+
+            if (baseline is null)
+            {
+                await AddEventAsync(db, uri.AbsoluteUri, "BaselineRequired", "Warning",
+                    "This website was saved by an older WebGaurd version. Review the current page and click Update Baseline to enable detailed content comparison.",
+                    website.BaselineHash, pageHash);
+                await db.SaveChangesAsync();
+                return "BASELINE REVIEW REQUIRED: Click Update Baseline after reviewing this website.";
+            }
+
+            if (website.BaselineHash == pageHash)
             {
                 var lastEvent = await db.DetectionEvents
                     .Where(x => x.WebsiteUrl == uri.AbsoluteUri)
@@ -261,21 +251,61 @@ public partial class MainWindow : Window
                 if (lastEvent?.EventType == "PotentialDefacement")
                 {
                     await AddEventAsync(db, uri.AbsoluteUri, "WebsiteRestored", "Info",
-                        "The website matches its approved baseline again.",
-                        lastEvent.CurrentHash, hash);
+                        "The website content matches its approved baseline again.",
+                        lastEvent.CurrentHash, pageHash);
                 }
 
                 await db.SaveChangesAsync();
                 return $"No change detected. {responseInfo}";
             }
 
+            var difference = BuildDifference(baseline.Details, pageText);
             await AddEventAsync(db, uri.AbsoluteUri, "PotentialDefacement", "High",
-                $"Website content or response changed. Page title: {title}. {responseInfo}",
-                website.BaselineHash, hash);
-
+                difference, website.BaselineHash, pageHash);
             await db.SaveChangesAsync();
-            return $"POTENTIAL DEFACEMENT: Website content or response changed. Page title: {title}. Review it before updating the baseline.";
+
+            return $"POTENTIAL DEFACEMENT: Website changes detected. {difference}";
         }
+    }
+
+    private static string ExtractPageText(string html)
+    {
+        html = Regex.Replace(html, @"<!--.*?-->", " ", RegexOptions.Singleline);
+        html = Regex.Replace(html,
+            @"<(script|style|noscript|svg)\b[^>]*>.*?</\1\s*>",
+            " ", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        html = Regex.Replace(html,
+            @"<(br|/p|/div|/h[1-6]|/li|/tr|/section|/article)\b[^>]*>",
+            "\n", RegexOptions.IgnoreCase);
+        html = Regex.Replace(html, @"<[^>]+>", " ");
+        html = WebUtility.HtmlDecode(html);
+
+        var text = string.Join("\n", html.Split('\n')
+            .Select(line => Regex.Replace(line, @"\s+", " ").Trim())
+            .Where(line => line.Length > 0));
+
+        return text.Length > 60000 ? text[..60000] : text;
+    }
+
+    private static string BuildDifference(string previous, string current)
+    {
+        var oldLines = previous.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim()).Where(x => x.Length > 0).Distinct().ToList();
+        var newLines = current.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim()).Where(x => x.Length > 0).Distinct().ToList();
+
+        var removed = oldLines.Except(newLines, StringComparer.Ordinal).Take(8).ToList();
+        var added = newLines.Except(oldLines, StringComparer.Ordinal).Take(8).ToList();
+
+        if (removed.Count == 0 && added.Count == 0)
+            return "The visible text is unchanged, but the HTTP response, redirect, or content type changed.";
+
+        var result = "REMOVED CONTENT:\n" +
+            (removed.Count == 0 ? "- Nothing detected" : string.Join("\n", removed.Select(x => "- " + x))) +
+            "\n\nADDED CONTENT:\n" +
+            (added.Count == 0 ? "- Nothing detected" : string.Join("\n", added.Select(x => "+ " + x)));
+
+        return result.Length > 5000 ? result[..5000] : result;
     }
 
     private async Task MonitorSavedWebsitesAsync()
@@ -298,7 +328,7 @@ public partial class MainWindow : Window
 
             if (urls.Count == 0)
             {
-                StatusText.Text = "Ready. Enter a website and click Check Website to save its baseline.";
+                StatusText.Text = "Ready. Add a website to start monitoring.";
                 return;
             }
 
@@ -312,10 +342,11 @@ public partial class MainWindow : Window
                     var result = await CheckUrlAsync(new Uri(url), false);
 
                     if (result.StartsWith("POTENTIAL DEFACEMENT", StringComparison.Ordinal))
-                        alerts.Add(result);
+                        alerts.Add(url);
                     else if (result.StartsWith("WEBSITE ERROR", StringComparison.Ordinal) ||
-                             result.StartsWith("WEBSITE CONNECTION ERROR", StringComparison.Ordinal))
-                        errors.Add(result);
+                             result.StartsWith("WEBSITE CONNECTION ERROR", StringComparison.Ordinal) ||
+                             result.StartsWith("BASELINE REVIEW REQUIRED", StringComparison.Ordinal))
+                        errors.Add(url);
                 }
                 catch (Exception ex)
                 {
@@ -323,12 +354,11 @@ public partial class MainWindow : Window
                 }
             }
 
-            if (alerts.Count > 0)
-                StatusText.Text = $"{alerts.Count} potential defacement alert(s). {alerts[0]}";
-            else if (errors.Count > 0)
-                StatusText.Text = $"{errors.Count} website error(s). {errors[0]}";
-            else
-                StatusText.Text = $"Monitoring complete. {urls.Count} website(s) checked. No changes detected.";
+            StatusText.Text = alerts.Count > 0
+                ? $"{alerts.Count} potential defacement alert(s) found."
+                : errors.Count > 0
+                    ? $"{errors.Count} website(s) need attention."
+                    : $"Scan complete. {urls.Count} website(s) checked; no changes detected.";
         }
         catch (Exception ex)
         {
@@ -338,6 +368,80 @@ public partial class MainWindow : Window
         {
             _isBusy = false;
             SetButtons(true);
+            await RefreshDashboardAsync();
+        }
+    }
+
+    private async Task RefreshDashboardAsync()
+    {
+        try
+        {
+            await using var db = new WebGaurdDbContext();
+            await PrepareDatabaseAsync(db);
+
+            var websites = await db.Websites
+                .OrderByDescending(x => x.LastCheckedAt)
+                .ToListAsync();
+
+            var statusEvents = await db.DetectionEvents
+                .Where(x => x.EventType == "PotentialDefacement" ||
+                            x.EventType == "WebsiteRestored" ||
+                            x.EventType == "BaselineUpdated")
+                .OrderByDescending(x => x.DetectedAt)
+                .ToListAsync();
+            var openAlerts = websites.Count(site =>
+            {
+                var latest = statusEvents.FirstOrDefault(x => x.WebsiteUrl == site.Url);
+                return latest?.EventType == "PotentialDefacement" && !latest.IsAcknowledged;
+            });
+            var events = await db.DetectionEvents
+                .OrderByDescending(x => x.DetectedAt)
+                .Take(100)
+                .ToListAsync();
+
+            WebsiteCountText.Text = websites.Count.ToString();
+            AlertCountText.Text = openAlerts.ToString();
+            LastScanText.Text = websites.Count == 0
+                ? "Not yet"
+                : websites.Max(x => x.LastCheckedAt).ToLocalTime().ToString("HH:mm");
+
+            WebsitesGrid.ItemsSource = websites.Select(site =>
+            {
+                var last = events.FirstOrDefault(x => x.WebsiteUrl == site.Url);
+                var state = last?.EventType switch
+                {
+                    "PotentialDefacement" => "Potential change",
+                    "WebsiteError" or "ConnectionError" => "Connection issue",
+                    "BaselineRequired" => "Baseline required",
+                    _ => "Monitoring"
+                };
+
+                return new WebsiteRow
+                {
+                    Url = site.Url,
+                    Status = state,
+                    LastChecked = site.LastCheckedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                };
+            }).ToList();
+
+            EventsGrid.ItemsSource = events
+                .Where(x => x.EventType != "BaselineCreated" &&
+                            x.EventType != "BaselineUpdated")
+                .Take(20)
+                .Select(x => new EventRow
+                {
+                    Type = x.EventType,
+                    Severity = x.Severity,
+                    Website = x.WebsiteUrl,
+                    Detected = x.DetectedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+                    Details = x.Details.Length > 320 ? x.Details[..320] + "..." : x.Details,
+                    Review = x.IsAcknowledged ? "Reviewed" : "New"
+                }).ToList();
+        }
+        catch (Exception ex)
+        {
+            var error = ex.GetBaseException();
+            StatusText.Text = $"Dashboard error: {error.Message}";
         }
     }
 
@@ -359,7 +463,7 @@ public partial class MainWindow : Window
             WebsiteUrl = url,
             EventType = type,
             Severity = severity,
-            Details = details.Length > 2000 ? details[..2000] : details,
+            Details = details,
             PreviousHash = previousHash,
             CurrentHash = currentHash,
             DetectedAt = DateTime.UtcNow
@@ -387,15 +491,34 @@ public partial class MainWindow : Window
     {
         var error = ex.GetBaseException();
         StatusText.Text = $"{title}: {error.Message}";
-        MessageBox.Show(StatusText.Text, "WebGaurd", MessageBoxButton.OK, MessageBoxImage.Error);
+        MessageBox.Show(StatusText.Text, "WebGaurd",
+            MessageBoxButton.OK, MessageBoxImage.Error);
     }
 
     private void SetButtons(bool enabled)
     {
         CheckButton.IsEnabled = enabled;
         UpdateBaselineButton.IsEnabled = enabled;
-        EventsButton.IsEnabled = enabled;
+        ScanNowButton.IsEnabled = enabled;
+        ReviewAlertsButton.IsEnabled = enabled;
     }
+}
+
+public class WebsiteRow
+{
+    public string Url { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string LastChecked { get; set; } = "";
+}
+
+public class EventRow
+{
+    public string Type { get; set; } = "";
+    public string Severity { get; set; } = "";
+    public string Website { get; set; } = "";
+    public string Detected { get; set; } = "";
+    public string Details { get; set; } = "";
+    public string Review { get; set; } = "";
 }
 
 public class Website
