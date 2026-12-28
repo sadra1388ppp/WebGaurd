@@ -24,7 +24,7 @@ A detected change is not proof of an attack. Normal content updates can also tri
 
 ## Configure MariaDB
 
-Create an empty database named `webgaurd` in HeidiSQL. Then edit `WebGaurd.Desktop/appsettings.json` and set the MariaDB username and password in its connection string. Entity Framework Core creates the table when the app first connects.
+Create an empty database named `webgaurd` in HeidiSQL. Then edit `WebGaurd.Desktop/appsettings.json` and use the exact same host, port, username, and password as your working HeidiSQL session. The default configuration targets local MariaDB at `127.0.0.1:3306`, disables SSL for this local connection, disables connection pooling, and uses a 5-second connection timeout. Entity Framework Core creates the table when the app first connects.
 
 ## Run
 
