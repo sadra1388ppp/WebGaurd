@@ -576,7 +576,7 @@ public class WebGaurdDbContext : DbContext
     }
 }
 
-[DbContext(typeof(WebGaurdDbContext))]
+[DbContextAttribute(typeof(WebGaurdDbContext))]
 [Migration("202612280001_AddDetectionEvents")]
 public sealed class AddDetectionEventsMigration : Migration
 {
