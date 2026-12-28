@@ -1,43 +1,34 @@
 # WebGaurd
 
-A small WPF website defacement-change detector.
+A small WPF website integrity and potential-defacement detector.
 
-## What it does
+## Features
 
-- Enter a website URL and click **Check Website**.
-- The first successful check saves a SHA-256 fingerprint as the approved baseline.
-- Later checks compare the HTTP status, redirect location, content type, and normalized response body with that baseline.
-- Whitespace is normalized to reduce formatting-only differences.
-- HTTP errors (400 and above) are reported separately and never replace the baseline.
-- A different response is reported as **POTENTIAL DEFACEMENT**.
-- **Update Baseline** replaces the saved fingerprint only when you choose to approve the current website state.
-- Every website that has been checked once is saved in MariaDB.
-- While WebGaurd is open, it automatically checks all saved websites every five minutes.
-- The same baseline is kept until you explicitly update it. A changed website therefore continues to trigger an alert.
+- Add a website by entering its HTTP or HTTPS URL and selecting **Check Website**.
+- The first successful check stores an approved SHA-256 baseline in MariaDB.
+- Later checks compare HTTP status, redirect location, content type, page title, and normalized response body.
+- Unexpected changes create a **PotentialDefacement** event.
+- Connection failures and HTTP errors are recorded separately and do not replace the baseline.
+- Repeated checks of the same unchanged alert do not create duplicate events.
+- A website returning to its approved baseline creates a restoration event.
+- **Update Baseline** explicitly approves the current website state.
+- All saved websites are checked every five minutes while the app is open.
+- **View Events** displays recent events and lets the user mark them as reviewed.
+- Database access uses EF Core and LINQ; no handwritten SQL or raw SQL is used.
 
-A detected change is not proof of an attack. Normal content updates can also trigger a warning. WebGaurd checks the HTTP response; it does not run JavaScript like a browser. Redirects are recorded but not followed. Only monitor websites you own or are authorized to monitor.
+## MariaDB setup
 
-## Requirements
+Create an empty database named `webgaurd` in HeidiSQL. Edit `WebGaurd.Desktop/appsettings.json` with the same host, port, username, and password used by HeidiSQL.
 
-- .NET 10 SDK
-- MariaDB
-
-## Configure MariaDB
-
-Create an empty database named `webgaurd` in HeidiSQL. Then edit `WebGaurd.Desktop/appsettings.json` and use the exact same host, port, username, and password as your working HeidiSQL session. The default configuration targets local MariaDB at `127.0.0.1:3306`, disables SSL for this local connection, disables connection pooling, and uses a 5-second connection timeout. Entity Framework Core creates the table when the app first connects.
+On first use, EF Core creates the tables. If the existing database already contains the earlier `Websites` table, WebGaurd applies a small EF Core migration defined inside `MainWindow.xaml.cs` to add `DetectionEvents`. Existing website baselines are preserved.
 
 ## Run
 
-From the repository folder:
-
 ```powershell
+dotnet restore
 dotnet run --project .\WebGaurd.Desktop\WebGaurd.Desktop.csproj
 ```
 
-## Database approach
+## Important limitations
 
-All database access uses Entity Framework Core and LINQ. There are no hand-written SQL queries or raw SQL strings.
-
-## MariaDB startup check
-
-When the app opens, it creates the database schema if needed, opens a real MariaDB connection, and reads the number of saved websites. The status area displays the connected server/database and count. If the connection or `Websites` table fails, WebGaurd displays the detailed error in the status area and an error dialog.
+This is a lightweight HTTP-response integrity monitor, not proof that a change was malicious. Normal page updates can trigger alerts. It does not execute browser JavaScript, inspect server-side files, or prove who made a change. Redirects are recorded but not followed. Monitoring runs every five minutes only while WebGaurd is open. Only monitor websites you own or are authorized to monitor.
