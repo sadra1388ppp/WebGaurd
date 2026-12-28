@@ -5,7 +5,8 @@
         Height="300"
         Width="620"
         ResizeMode="CanMinimize"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        Loaded="MainWindow_Loaded">
     <Grid Margin="24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -54,6 +55,8 @@
             <TextBlock x:Name="StatusText"
                        Text="Starting WebGaurd..."
                        TextWrapping="Wrap"
+                       Foreground="#202020"
+                       MinHeight="36"
                        VerticalAlignment="Center" />
         </Border>
     </Grid>
