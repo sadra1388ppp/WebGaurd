@@ -19,7 +19,7 @@ This is a simple change detector, not proof that a change was an attack. Normal 
 
 ## Configure MariaDB
 
-Edit `WebGaurd.Desktop/appsettings.json` and set the MariaDB connection string for your local server. Create an empty database named `webgaurd` in HeidiSQL. Then edit the connection string in `WebGaurd.Desktop/appsettings.json` for your MariaDB username and password. Entity Framework Core creates the table when the app first connects.
+Create an empty database named `webgaurd` in HeidiSQL. Then edit `WebGaurd.Desktop/appsettings.json` and set the MariaDB username and password in its connection string. Entity Framework Core creates the table when the app first connects.
 
 ## Run
 
