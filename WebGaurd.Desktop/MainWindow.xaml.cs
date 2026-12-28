@@ -37,7 +37,7 @@ public partial class MainWindow : Window
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
             uri.IsLoopback || !string.IsNullOrEmpty(uri.UserInfo))
         {
-            StatusText.Text = "Enter a valid public HTTP or HTTPS website URL.";
+            StatusText.Text = "Enter a valid HTTP or HTTPS URL. Localhost is not supported.";
             return;
         }
 
