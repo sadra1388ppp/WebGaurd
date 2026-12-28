@@ -42,8 +42,27 @@ public partial class MainWindow : Window
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         StatusText.Text = "Connecting to MariaDB...";
-        await MonitorSavedWebsitesAsync();
-        _monitorTimer.Start();
+
+        try
+        {
+            await using var db = new WebGaurdDbContext();
+            await db.Database.EnsureCreatedAsync();
+            await db.Database.OpenConnectionAsync();
+
+            var connection = db.Database.GetDbConnection();
+            var websiteCount = await db.Websites.CountAsync();
+
+            StatusText.Text =
+                $"Connected to {connection.DataSource}/{connection.Database}. {websiteCount} website(s) saved.";
+
+            _monitorTimer.Start();
+            await MonitorSavedWebsitesAsync();
+        }
+        catch (Exception ex)
+        {
+            var error = ex.GetBaseException();
+            StatusText.Text = $"DATABASE ERROR ({error.GetType().Name}): {error.Message}";
+        }
     }
 
     private async void Check_Click(object sender, RoutedEventArgs e)
