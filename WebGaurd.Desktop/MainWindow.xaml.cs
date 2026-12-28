@@ -34,7 +34,6 @@ public partial class MainWindow : Window
 
         Http.DefaultRequestHeaders.UserAgent.ParseAdd("WebGaurd/1.0");
 
-        Loaded += MainWindow_Loaded;
         Closed += (_, _) => _monitorTimer.Stop();
         _monitorTimer.Tick += async (_, _) => await MonitorSavedWebsitesAsync();
     }
@@ -45,23 +44,33 @@ public partial class MainWindow : Window
 
         try
         {
-            await using var db = new WebGaurdDbContext();
-            await db.Database.EnsureCreatedAsync();
-            await db.Database.OpenConnectionAsync();
+            string database;
+            int websiteCount;
 
-            var connection = db.Database.GetDbConnection();
-            var websiteCount = await db.Websites.CountAsync();
+            await using (var db = new WebGaurdDbContext())
+            {
+                await db.Database.EnsureCreatedAsync();
+                await db.Database.OpenConnectionAsync();
 
-            StatusText.Text =
-                $"Connected to {connection.DataSource}/{connection.Database}. {websiteCount} website(s) saved.";
+                var connection = db.Database.GetDbConnection();
+                database = $"{connection.DataSource}/{connection.Database}";
+                websiteCount = await db.Websites.CountAsync();
 
+                await db.Database.CloseConnectionAsync();
+            }
+
+            StatusText.Text = $"MariaDB connected: {database}. {websiteCount} website(s) saved.";
             _monitorTimer.Start();
-            await MonitorSavedWebsitesAsync();
+
+            if (websiteCount > 0)
+                await MonitorSavedWebsitesAsync();
         }
         catch (Exception ex)
         {
             var error = ex.GetBaseException();
             StatusText.Text = $"DATABASE ERROR ({error.GetType().Name}): {error.Message}";
+            MessageBox.Show(StatusText.Text, "WebGaurd - MariaDB Error",
+                MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
