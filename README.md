@@ -1,16 +1,19 @@
 # WebGaurd
 
-A tiny WPF website-change detector.
+A tiny WPF website defacement-change detector.
 
 ## What it does
 
 - Enter a website URL and click **Check Website**.
-- The first check saves the website's SHA-256 fingerprint as its baseline.
-- Later checks compare the current fingerprint with that baseline.
+- The first successful check saves a SHA-256 fingerprint as the approved baseline.
+- Later checks compare the current HTTP response and normalized page content with that baseline.
+- Whitespace is normalized to reduce simple formatting-only changes.
+- HTTP errors (400 and above) are reported separately and never replace the baseline.
+- A different response is reported as **POTENTIAL DEFACEMENT**.
 - **Update Baseline** replaces the saved fingerprint only when you choose to approve the current website state.
 - The baseline is stored in MariaDB.
 
-This is a simple change detector, not proof that a change was an attack. Normal page updates can also change the fingerprint. Only monitor websites you own or are authorized to monitor.
+A detected change is not proof of an attack. Normal content updates can also trigger a warning. The app checks one URL when you press the button; it does not monitor in the background. Only monitor websites you own or are authorized to monitor.
 
 ## Requirements
 
@@ -31,12 +34,4 @@ dotnet run --project .\WebGaurd.Desktop\WebGaurd.Desktop.csproj
 
 ## Database approach
 
-All database access uses Entity Framework Core and LINQ. The project contains no hand-written SQL queries or raw SQL strings.
-
-## First-version limits
-
-- It checks one URL at a time, when you press the button; there is no background scheduler.
-- It fingerprints the returned HTTP response (status, redirect location, and response body).
-- Automatic redirects are not followed; the response and redirect location are included in the fingerprint.
-- Dynamic pages may produce change alerts during normal updates.
-- The app must remain open while you perform checks.
+All database access uses Entity Framework Core and LINQ. There are no hand-written SQL queries or raw SQL strings.
