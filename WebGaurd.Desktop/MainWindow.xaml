@@ -2,10 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="WebGaurd"
-        Height="780"
-        Width="1120"
-        MinHeight="700"
-        MinWidth="980"
+        Height="820"
+        Width="1280"
+        MinHeight="720"
+        MinWidth="1080"
         Background="#F3F6FB"
         FontFamily="Segoe UI"
         ResizeMode="CanResize"
@@ -13,7 +13,7 @@
         Loaded="MainWindow_Loaded">
     <Window.Resources>
         <Style TargetType="TextBox">
-            <Setter Property="Padding" Value="11,8" />
+            <Setter Property="Padding" Value="11,9" />
             <Setter Property="FontSize" Value="14" />
             <Setter Property="BorderBrush" Value="#CBD5E1" />
             <Setter Property="BorderThickness" Value="1" />
@@ -33,6 +33,43 @@
         <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
             <Setter Property="Background" Value="#E2E8F0" />
             <Setter Property="Foreground" Value="#1E293B" />
+        </Style>
+
+        <Style x:Key="SidebarButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#CBD5E1" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="Height" Value="46" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Margin" Value="0,3" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="8">
+                            <ContentPresenter VerticalAlignment="Center"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              Margin="{TemplateBinding Padding}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#263449" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.8" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style TargetType="DataGrid">
@@ -59,174 +96,487 @@
         </Style>
     </Window.Resources>
 
-    <Grid Margin="26">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="1.1*" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="1.5*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="248" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-        <Grid Grid.Row="0" Margin="0,0,0,18">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel>
-                <TextBlock Text="WebGaurd"
-                           FontSize="29"
-                           FontWeight="Bold"
-                           Foreground="#172554" />
-                <TextBlock Text="WEBSITE INTEGRITY MONITORING"
-                           FontSize="11"
-                           FontWeight="SemiBold"
-                           Foreground="#64748B"
-                           Margin="1,3,0,0" />
-            </StackPanel>
-            <Border Grid.Column="1"
-                    Background="#DBEAFE"
-                    CornerRadius="16"
-                    Padding="13,7"
-                    VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal">
-                    <Ellipse Width="8" Height="8" Fill="#2563EB" Margin="0,0,8,0" />
-                    <TextBlock Text="AUTO CHECK · 5 MIN"
+        <!-- LEFT NAVIGATION -->
+        <Border Grid.Column="0" Background="#111827">
+            <Grid Margin="20,25,20,20">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,38">
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="43" Height="43" Background="#2563EB" CornerRadius="11">
+                            <TextBlock Text="W"
+                                       Foreground="White"
+                                       FontSize="25"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Margin="11,1,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="WebGaurd" FontSize="21" FontWeight="Bold" Foreground="White" />
+                            <TextBlock Text="INTEGRITY MONITOR" FontSize="9" FontWeight="Bold"
+                                       Foreground="#94A3B8" Margin="1,2,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Grid.Row="1">
+                    <TextBlock Text="WORKSPACE"
                                FontSize="10"
                                FontWeight="Bold"
-                               Foreground="#1D4ED8" />
-                </StackPanel>
-            </Border>
-        </Grid>
+                               Foreground="#64748B"
+                               Margin="12,0,0,10" />
+                    <Button x:Name="DashboardNavButton"
+                            Content="⌂     Dashboard"
+                            Style="{StaticResource SidebarButton}"
+                            Background="#1D4ED8"
+                            Foreground="White"
+                            Click="DashboardNav_Click" />
+                    <Button x:Name="DetectorNavButton"
+                            Content="◎     Deface Detector"
+                            Style="{StaticResource SidebarButton}"
+                            Click="DetectorNav_Click" />
+                    <Button x:Name="WebsitesNavButton"
+                            Content="▤     Websites"
+                            Style="{StaticResource SidebarButton}"
+                            Click="WebsitesNav_Click" />
+                    <Button x:Name="EventsNavButton"
+                            Content="◷     Event History"
+                            Style="{StaticResource SidebarButton}"
+                            Click="EventsNav_Click" />
 
-        <Grid Grid.Row="1" Margin="0,0,0,17">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+                    <Border Height="1" Background="#263449" Margin="8,22,8,18" />
+                    <TextBlock Text="PREFERENCES"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Foreground="#64748B"
+                               Margin="12,0,0,10" />
+                    <Button x:Name="SettingsNavButton"
+                            Content="⚙     Settings"
+                            Style="{StaticResource SidebarButton}"
+                            Click="SettingsNav_Click" />
+                </StackPanel>
 
-            <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="9" Padding="16">
-                <StackPanel>
-                    <TextBlock Text="MONITORED WEBSITES" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
-                    <TextBlock x:Name="WebsiteCountText" Text="0" FontSize="26" FontWeight="Bold" Foreground="#172554" Margin="0,5,0,0" />
-                </StackPanel>
-            </Border>
-            <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="9" Padding="16">
-                <StackPanel>
-                    <TextBlock Text="OPEN DEFACEMENT ALERTS" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
-                    <TextBlock x:Name="AlertCountText" Text="0" FontSize="26" FontWeight="Bold" Foreground="#DC2626" Margin="0,5,0,0" />
-                </StackPanel>
-            </Border>
-            <Border Grid.Column="4" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="9" Padding="16">
-                <StackPanel>
-                    <TextBlock Text="LAST CHECK" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
-                    <TextBlock x:Name="LastScanText" Text="Not yet" FontSize="23" FontWeight="Bold" Foreground="#172554" Margin="0,7,0,0" />
-                </StackPanel>
-            </Border>
-        </Grid>
+                <Border Grid.Row="2" Background="#1F2937" CornerRadius="10" Padding="13">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="8" Height="8" Fill="#22C55E" Margin="0,0,8,0" />
+                            <TextBlock Text="SYSTEM STATUS" Foreground="#94A3B8"
+                                       FontSize="9" FontWeight="Bold" />
+                        </StackPanel>
+                        <TextBlock x:Name="SidebarStatusText"
+                                   Text="CONNECTING..."
+                                   Foreground="White"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
 
-        <Border Grid.Row="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="9" Padding="16" Margin="0,0,0,17">
-            <Grid>
+        <!-- MAIN CONTENT -->
+        <Grid Grid.Column="1" Margin="30,25,30,20">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- DASHBOARD PAGE -->
+            <Grid x:Name="DashboardPage" Visibility="Visible">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="0,0,0,22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="Dashboard" FontSize="28" FontWeight="Bold" Foreground="#172554" />
+                        <TextBlock Text="Overview of your website security and monitoring activity"
+                                   FontSize="12" Foreground="#64748B" Margin="1,5,0,0" />
+                    </StackPanel>
+                    <Border Grid.Column="1" Background="#DBEAFE" CornerRadius="16"
+                            Padding="13,8" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="8" Height="8" Fill="#2563EB" Margin="0,0,8,0" />
+                            <TextBlock Text="MONITORING OVERVIEW"
+                                       FontSize="9" FontWeight="Bold" Foreground="#1D4ED8" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <Grid Grid.Row="1" Margin="0,0,0,18">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="13" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="13" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="10" Padding="18">
+                        <StackPanel>
+                            <TextBlock Text="MONITORED WEBSITES" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
+                            <TextBlock x:Name="WebsiteCountText" Text="0" FontSize="29"
+                                       FontWeight="Bold" Foreground="#172554" Margin="0,7,0,0" />
+                            <TextBlock Text="Registered for monitoring" FontSize="10" Foreground="#94A3B8" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="10" Padding="18">
+                        <StackPanel>
+                            <TextBlock Text="OPEN DEFACEMENT ALERTS" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
+                            <TextBlock x:Name="AlertCountText" Text="0" FontSize="29"
+                                       FontWeight="Bold" Foreground="#DC2626" Margin="0,7,0,0" />
+                            <TextBlock Text="Potential changes to review" FontSize="10" Foreground="#94A3B8" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="4" Background="White" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="10" Padding="18">
+                        <StackPanel>
+                            <TextBlock Text="LAST CHECK" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
+                            <TextBlock x:Name="LastScanText" Text="Not yet" FontSize="27"
+                                       FontWeight="Bold" Foreground="#172554" Margin="0,8,0,0" />
+                            <TextBlock Text="Local time" FontSize="10" Foreground="#94A3B8" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.55*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="10" Padding="16">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Grid Margin="0,0,0,12">
+                                <TextBlock Text="Recent Activity" FontSize="14" FontWeight="Bold" Foreground="#1E293B" />
+                                <TextBlock Text="LATEST EVENTS" HorizontalAlignment="Right"
+                                           FontSize="9" FontWeight="Bold" Foreground="#94A3B8"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                            <DataGrid x:Name="DashboardEventsGrid" Grid.Row="1">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Detected" Binding="{Binding Detected}" Width="1.2*" />
+                                    <DataGridTextColumn Header="Event" Binding="{Binding Type}" Width="1.2*" />
+                                    <DataGridTextColumn Header="Website" Binding="{Binding Website}" Width="2*" />
+                                    <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="0.8*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Grid.Column="2">
+                        <Border Background="#172554" CornerRadius="10" Padding="19" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="MONITORING STATUS" FontSize="10" FontWeight="Bold" Foreground="#93C5FD" />
+                                <TextBlock Text="Your websites, one place."
+                                           FontSize="19" FontWeight="Bold" Foreground="White"
+                                           TextWrapping="Wrap" Margin="0,9,0,5" />
+                                <TextBlock Text="WebGaurd checks saved websites automatically and records unexpected changes for review."
+                                           FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" />
+                                <TextBlock x:Name="DashboardDatabaseText"
+                                           Text="Connecting to MariaDB..."
+                                           FontSize="10" Foreground="#BFDBFE"
+                                           TextWrapping="Wrap" Margin="0,14,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1"
+                                CornerRadius="10" Padding="17">
+                            <StackPanel>
+                                <TextBlock Text="Quick Actions" FontSize="14" FontWeight="Bold" Foreground="#1E293B" />
+                                <TextBlock Text="Manage your monitoring workspace"
+                                           FontSize="10" Foreground="#94A3B8" Margin="0,4,0,13" />
+                                <Button Content="Open Deface Detector"
+                                        Click="DetectorNav_Click"
+                                        Style="{StaticResource PrimaryButton}"
+                                        Margin="0,0,0,8" />
+                                <Button Content="View Monitored Websites"
+                                        Click="WebsitesNav_Click"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Margin="0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- DEFACE DETECTOR PAGE -->
+            <Grid x:Name="DetectorPage" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,22">
+                    <TextBlock Text="Deface Detector" FontSize="28" FontWeight="Bold" Foreground="#172554" />
+                    <TextBlock Text="Check a website and compare its content with the approved baseline."
+                               FontSize="12" Foreground="#64748B" Margin="1,5,0,0" />
+                </StackPanel>
+
+                <Border Grid.Row="1" Background="White" BorderBrush="#E2E8F0" BorderThickness="1"
+                        CornerRadius="10" Padding="22" Margin="0,0,0,16">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="WEBSITE URL" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                            <TextBlock Text="Enter the HTTP or HTTPS address you want WebGaurd to inspect."
+                                       FontSize="11" Foreground="#94A3B8" Margin="0,4,0,12" />
+                        </StackPanel>
+                        <TextBox x:Name="UrlBox"
+                                 Grid.Row="1"
+                                 Text="https://example.com"
+                                 VerticalContentAlignment="Center"
+                                 Margin="0,0,0,15" />
+                        <WrapPanel Grid.Row="2">
+                            <Button x:Name="CheckButton"
+                                    Content="Check Website"
+                                    Click="Check_Click"
+                                    Style="{StaticResource PrimaryButton}" />
+                            <Button x:Name="UpdateBaselineButton"
+                                    Content="Approve Baseline"
+                                    Click="UpdateBaseline_Click"
+                                    Style="{StaticResource SecondaryButton}" />
+                        </WrapPanel>
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="10" Padding="19">
+                        <StackPanel>
+                            <TextBlock Text="How detection works" FontSize="14" FontWeight="Bold" Foreground="#1E293B" />
+                            <TextBlock Text="1. WebGaurd downloads the page response."
+                                       FontSize="11" Foreground="#475569" Margin="0,14,0,0" />
+                            <TextBlock Text="2. It extracts visible page text and calculates a SHA-256 hash."
+                                       FontSize="11" Foreground="#475569" Margin="0,10,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="3. It compares the result with your approved baseline."
+                                       FontSize="11" Foreground="#475569" Margin="0,10,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="Unexpected changes are recorded as potential defacement events."
+                                       FontSize="11" Foreground="#1D4ED8" FontWeight="SemiBold"
+                                       Margin="0,14,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="2" Background="#EFF6FF" BorderBrush="#DBEAFE"
+                            BorderThickness="1" CornerRadius="10" Padding="19">
+                        <StackPanel>
+                            <TextBlock Text="Baseline approval" FontSize="14" FontWeight="Bold" Foreground="#1E3A8A" />
+                            <TextBlock Text="The baseline is the known-good version of a website."
+                                       FontSize="11" Foreground="#1E40AF" Margin="0,14,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="Only approve a new baseline after you have checked that the website changes are expected."
+                                       FontSize="11" Foreground="#1E40AF" Margin="0,9,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="Automatic scans never approve changes by themselves."
+                                       FontSize="11" Foreground="#1E40AF" FontWeight="SemiBold"
+                                       Margin="0,14,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- WEBSITES PAGE -->
+            <Grid x:Name="WebsitesPage" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,20">
+                    <TextBlock Text="Websites" FontSize="28" FontWeight="Bold" Foreground="#172554" />
+                    <TextBlock Text="All websites registered in your monitoring workspace."
+                               FontSize="12" Foreground="#64748B" Margin="1,5,0,0" />
+                </StackPanel>
+
+                <Grid Grid.Row="1" Margin="0,0,0,12">
+                    <TextBlock Text="MONITORED WEBSITES" FontSize="10" FontWeight="Bold"
+                               Foreground="#64748B" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="Add Website"
+                                Click="DetectorNav_Click"
+                                Style="{StaticResource PrimaryButton}" />
+                        <Button x:Name="ScanNowButton"
+                                Content="Scan All"
+                                Click="ScanNow_Click"
+                                Style="{StaticResource SecondaryButton}"
+                                Margin="0" />
+                    </StackPanel>
+                </Grid>
+
+                <Border Grid.Row="2" Background="White" BorderBrush="#E2E8F0"
+                        BorderThickness="1" CornerRadius="10" Padding="7">
+                    <DataGrid x:Name="WebsitesGrid">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Website" Binding="{Binding Url}" Width="3*" />
+                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="1.2*" />
+                            <DataGridTextColumn Header="Last Checked" Binding="{Binding LastChecked}" Width="1.4*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+            </Grid>
+
+            <!-- EVENT HISTORY PAGE -->
+            <Grid x:Name="EventsPage" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="0,0,0,18">
+                    <StackPanel>
+                        <TextBlock Text="Event History" FontSize="28" FontWeight="Bold" Foreground="#172554" />
+                        <TextBlock Text="Review changes, errors, and monitoring events."
+                                   FontSize="12" Foreground="#64748B" Margin="1,5,0,0" />
+                    </StackPanel>
+                    <Button x:Name="ReviewAlertsButton"
+                            Grid.Column="1"
+                            Content="Mark Alerts Reviewed"
+                            Click="ReviewAlerts_Click"
+                            Style="{StaticResource SecondaryButton}"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Margin="0" />
+                </Grid>
+
+                <Border Grid.Row="1" Background="White" BorderBrush="#E2E8F0"
+                        BorderThickness="1" CornerRadius="10" Padding="7">
+                    <DataGrid x:Name="AllEventsGrid">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Detected" Binding="{Binding Detected}" Width="1.2*" />
+                            <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="0.8*" />
+                            <DataGridTextColumn Header="Event" Binding="{Binding Type}" Width="1.3*" />
+                            <DataGridTextColumn Header="Website" Binding="{Binding Website}" Width="2*" />
+                            <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="3*" />
+                            <DataGridTextColumn Header="Review" Binding="{Binding Review}" Width="0.8*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+            </Grid>
+
+            <!-- SETTINGS PAGE -->
+            <Grid x:Name="SettingsPage" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <TextBlock Text="CHECK A WEBSITE"
-                           FontSize="12"
-                           FontWeight="Bold"
-                           Foreground="#334155"
-                           Margin="0,0,0,10" />
-                <TextBox x:Name="UrlBox"
-                         Grid.Row="1"
-                         Text="https://example.com"
-                         VerticalContentAlignment="Center"
-                         Margin="0,0,0,12" />
-                <WrapPanel Grid.Row="2" VerticalAlignment="Center">
-                    <Button x:Name="CheckButton"
-                            Content="Check Website"
-                            Click="Check_Click"
-                            Style="{StaticResource PrimaryButton}" />
-                    <Button x:Name="UpdateBaselineButton"
-                            Content="Approve Baseline"
-                            Click="UpdateBaseline_Click"
-                            Style="{StaticResource SecondaryButton}" />
-                    <Button x:Name="ScanNowButton"
-                            Content="Scan All"
-                            Click="ScanNow_Click"
-                            Style="{StaticResource SecondaryButton}" />
-                    <Button x:Name="ReviewAlertsButton"
-                            Content="Review Alerts"
-                            Click="ReviewAlerts_Click"
-                            Style="{StaticResource SecondaryButton}"
-                            Margin="0" />
-                </WrapPanel>
-            </Grid>
-        </Border>
 
-        <Grid Grid.Row="3" Margin="0,0,0,15">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-            <TextBlock Text="MONITORED WEBSITES"
-                       FontSize="12"
-                       FontWeight="Bold"
-                       Foreground="#334155"
-                       Margin="1,0,0,8" />
-            <Border Grid.Row="1" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="5">
-                <DataGrid x:Name="WebsitesGrid">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="Website" Binding="{Binding Url}" Width="3*" />
-                        <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="1.2*" />
-                        <DataGridTextColumn Header="Last Checked" Binding="{Binding LastChecked}" Width="1.2*" />
-                    </DataGrid.Columns>
-                </DataGrid>
+                <StackPanel Grid.Row="0" Margin="0,0,0,22">
+                    <TextBlock Text="Settings" FontSize="28" FontWeight="Bold" Foreground="#172554" />
+                    <TextBlock Text="Configure automatic monitoring and review your database connection."
+                               FontSize="12" Foreground="#64748B" Margin="1,5,0,0" />
+                </StackPanel>
+
+                <Border Grid.Row="1" Background="White" BorderBrush="#E2E8F0"
+                        BorderThickness="1" CornerRadius="10" Padding="21" Margin="0,0,0,15">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Automatic Monitoring" FontSize="14" FontWeight="Bold" Foreground="#1E293B" />
+                            <TextBlock Text="Run scheduled checks while WebGaurd is open."
+                                       FontSize="11" Foreground="#64748B" Margin="0,5,0,13" />
+                            <CheckBox x:Name="AutoMonitoringToggle"
+                                      Content="Enable automatic website checks"
+                                      IsChecked="True"
+                                      FontSize="12"
+                                      Foreground="#334155"
+                                      Click="AutoMonitoring_Changed" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="20,0,0,0">
+                            <TextBlock Text="CHECK INTERVAL" FontSize="9" FontWeight="Bold"
+                                       Foreground="#64748B" Margin="0,0,0,7" />
+                            <ComboBox x:Name="ScanIntervalCombo"
+                                      Width="150"
+                                      Height="36"
+                                      SelectedIndex="1"
+                                      SelectionChanged="ScanInterval_SelectionChanged">
+                                <ComboBoxItem Content="Every 1 minute" Tag="1" />
+                                <ComboBoxItem Content="Every 5 minutes" Tag="5" />
+                                <ComboBoxItem Content="Every 10 minutes" Tag="10" />
+                                <ComboBoxItem Content="Every 15 minutes" Tag="15" />
+                            </ComboBox>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="10" Padding="20">
+                        <StackPanel>
+                            <TextBlock Text="Database Connection" FontSize="14" FontWeight="Bold" Foreground="#1E293B" />
+                            <TextBlock Text="WebGaurd stores website baselines and detection events in MariaDB."
+                                       FontSize="11" Foreground="#64748B" Margin="0,8,0,12" TextWrapping="Wrap" />
+                            <TextBlock x:Name="DatabaseStatusText"
+                                       Text="Checking connection..."
+                                       FontSize="11" FontWeight="SemiBold" Foreground="#2563EB"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0"
+                            BorderThickness="1" CornerRadius="10" Padding="20">
+                        <StackPanel>
+                            <TextBlock Text="About WebGaurd" FontSize="14" FontWeight="Bold" Foreground="#1E293B" />
+                            <TextBlock Text="Website Integrity Monitor" FontSize="11" Foreground="#64748B" Margin="0,8,0,4" />
+                            <TextBlock Text="WebGaurd compares website content with an approved baseline and records potential changes."
+                                       FontSize="11" Foreground="#64748B" TextWrapping="Wrap" />
+                            <TextBlock Text="Version 1.0" FontSize="10" Foreground="#94A3B8" Margin="0,12,0,0" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- GLOBAL STATUS BAR -->
+            <Border Grid.Row="1" Background="#E8EEF7" CornerRadius="8" Padding="12,9" Margin="0,14,0,0">
+                <TextBlock x:Name="StatusText"
+                           Text="Starting WebGaurd..."
+                           Foreground="#1E293B"
+                           FontSize="11"
+                           TextWrapping="Wrap" />
             </Border>
         </Grid>
-
-        <Grid Grid.Row="4" Margin="0,0,0,8">
-            <TextBlock Text="RECENT DETECTION EVENTS"
-                       FontSize="12"
-                       FontWeight="Bold"
-                       Foreground="#334155"
-                       VerticalAlignment="Center" />
-            <TextBlock Text="LATEST 20"
-                       HorizontalAlignment="Right"
-                       FontSize="10"
-                       FontWeight="SemiBold"
-                       Foreground="#94A3B8"
-                       VerticalAlignment="Center" />
-        </Grid>
-
-        <Border Grid.Row="5" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="5">
-            <DataGrid x:Name="EventsGrid">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="Detected" Binding="{Binding Detected}" Width="1.2*" />
-                    <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="0.7*" />
-                    <DataGridTextColumn Header="Event" Binding="{Binding Type}" Width="1.2*" />
-                    <DataGridTextColumn Header="Website" Binding="{Binding Website}" Width="2*" />
-                    <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="3*" />
-                    <DataGridTextColumn Header="Review" Binding="{Binding Review}" Width="0.7*" />
-                </DataGrid.Columns>
-            </DataGrid>
-        </Border>
-
-        <Border Grid.Row="6"
-                Background="#EAF0F8"
-                CornerRadius="7"
-                Padding="12,9"
-                Margin="0,13,0,0">
-            <TextBlock x:Name="StatusText"
-                       Text="Starting WebGaurd..."
-                       Foreground="#1E293B"
-                       FontSize="12"
-                       TextWrapping="Wrap" />
-        </Border>
     </Grid>
 </Window>
