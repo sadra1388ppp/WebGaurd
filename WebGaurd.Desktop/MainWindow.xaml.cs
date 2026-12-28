@@ -1,4 +1,6 @@
+using System.ComponentModel.DataAnnotations;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -7,6 +9,9 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using MySqlConnector;
 
 namespace WebGaurd.Desktop;
 
@@ -31,9 +36,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-
         Http.DefaultRequestHeaders.UserAgent.ParseAdd("WebGaurd/1.0");
-
         Closed += (_, _) => _monitorTimer.Stop();
         _monitorTimer.Tick += async (_, _) => await MonitorSavedWebsitesAsync();
     }
@@ -44,33 +47,25 @@ public partial class MainWindow : Window
 
         try
         {
-            string database;
-            int websiteCount;
+            await using var db = new WebGaurdDbContext();
+            await PrepareDatabaseAsync(db);
+            await db.Database.OpenConnectionAsync();
 
-            await using (var db = new WebGaurdDbContext())
-            {
-                await db.Database.EnsureCreatedAsync();
-                await db.Database.OpenConnectionAsync();
+            var connection = db.Database.GetDbConnection();
+            var database = $"{connection.DataSource}/{connection.Database}";
+            var count = await db.Websites.CountAsync();
 
-                var connection = db.Database.GetDbConnection();
-                database = $"{connection.DataSource}/{connection.Database}";
-                websiteCount = await db.Websites.CountAsync();
+            await db.Database.CloseConnectionAsync();
 
-                await db.Database.CloseConnectionAsync();
-            }
-
-            StatusText.Text = $"MariaDB connected: {database}. {websiteCount} website(s) saved.";
+            StatusText.Text = $"Connected to {database}. {count} website(s) saved.";
             _monitorTimer.Start();
 
-            if (websiteCount > 0)
+            if (count > 0)
                 await MonitorSavedWebsitesAsync();
         }
         catch (Exception ex)
         {
-            var error = ex.GetBaseException();
-            StatusText.Text = $"DATABASE ERROR ({error.GetType().Name}): {error.Message}";
-            MessageBox.Show(StatusText.Text, "WebGaurd - MariaDB Error",
-                MessageBoxButton.OK, MessageBoxImage.Error);
+            ShowError("DATABASE ERROR", ex);
         }
     }
 
@@ -84,11 +79,58 @@ public partial class MainWindow : Window
         await CheckWebsiteAsync(true);
     }
 
+    private async void Events_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await using var db = new WebGaurdDbContext();
+            await PrepareDatabaseAsync(db);
+
+            var events = await db.DetectionEvents
+                .OrderByDescending(x => x.DetectedAt)
+                .Take(15)
+                .ToListAsync();
+
+            if (events.Count == 0)
+            {
+                MessageBox.Show("No detection events have been recorded yet.",
+                    "WebGaurd Events", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var message = string.Join(Environment.NewLine + Environment.NewLine,
+                events.Select(x =>
+                    $"[{(x.IsAcknowledged ? "Reviewed" : "NEW")}] {x.Severity} - {x.EventType}\n" +
+                    $"{x.WebsiteUrl}\n{x.DetectedAt.ToLocalTime():g}\n{x.Details}"));
+
+            var answer = MessageBox.Show(
+                message + Environment.NewLine + Environment.NewLine +
+                "Mark these events as reviewed?",
+                "Recent WebGaurd Events",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Information);
+
+            if (answer == MessageBoxResult.Yes)
+            {
+                foreach (var item in events)
+                    item.IsAcknowledged = true;
+
+                await db.SaveChangesAsync();
+                StatusText.Text = $"{events.Count} event(s) marked as reviewed.";
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError("EVENT HISTORY ERROR", ex);
+        }
+    }
+
     private async Task CheckWebsiteAsync(bool updateBaseline)
     {
         if (!Uri.TryCreate(UrlBox.Text.Trim(), UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
-            uri.IsLoopback || !string.IsNullOrEmpty(uri.UserInfo))
+            uri.IsLoopback || !string.IsNullOrEmpty(uri.UserInfo) ||
+            uri.AbsoluteUri.Length > 512)
         {
             StatusText.Text = "Enter a valid HTTP or HTTPS website URL.";
             return;
@@ -107,8 +149,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            var error = ex.GetBaseException();
-            StatusText.Text = $"Check failed ({error.GetType().Name}): {error.Message}";
+            ShowError("WEBSITE CHECK ERROR", ex);
         }
         finally
         {
@@ -120,72 +161,121 @@ public partial class MainWindow : Window
     private async Task<string> CheckUrlAsync(Uri uri, bool updateBaseline)
     {
         await using var db = new WebGaurdDbContext();
-        await db.Database.EnsureCreatedAsync();
-
-        using var response = await Http.GetAsync(uri);
-        var location = response.Headers.Location?.ToString() ?? "";
-        var responseInfo = $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}";
-
-        if (location.Length > 0)
-            responseInfo += $" | Redirect: {location}";
+        await PrepareDatabaseAsync(db);
 
         var website = await db.Websites.SingleOrDefaultAsync(
             x => x.Url == uri.AbsoluteUri);
 
-        var now = DateTime.UtcNow;
+        HttpResponseMessage response;
 
-        if ((int)response.StatusCode >= 400)
+        try
         {
+            response = await Http.GetAsync(uri);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            var now = DateTime.UtcNow;
+
             if (website is not null)
             {
                 website.LastCheckedAt = now;
+                await AddEventAsync(db, uri.AbsoluteUri, "ConnectionError", "Warning",
+                    ex.GetBaseException().Message, website.BaselineHash,
+                    HashText(ex.GetBaseException().Message));
                 await db.SaveChangesAsync();
             }
 
-            return $"WEBSITE ERROR: {responseInfo}. The baseline was not changed.";
+            return $"WEBSITE CONNECTION ERROR: {ex.GetBaseException().Message}";
         }
 
-        var body = await response.Content.ReadAsStringAsync();
-        var normalizedBody = Regex.Replace(body, @"\s+", " ").Trim();
-        var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
-        var page = $"{(int)response.StatusCode}|{location}|{contentType}|{normalizedBody}";
-        var hash = Convert.ToHexString(
-            SHA256.HashData(Encoding.UTF8.GetBytes(page)));
-
-        string result;
-
-        if (website is null)
+        using (response)
         {
-            db.Websites.Add(new Website
+            var now = DateTime.UtcNow;
+            var location = response.Headers.Location?.ToString() ?? "";
+            var responseInfo = $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}";
+
+            if (location.Length > 0)
+                responseInfo += $" | Redirect: {location}";
+
+            if ((int)response.StatusCode >= 400)
             {
-                Url = uri.AbsoluteUri,
-                BaselineHash = hash,
-                BaselineCreatedAt = now,
-                LastCheckedAt = now
-            });
+                if (website is not null)
+                {
+                    website.LastCheckedAt = now;
+                    await AddEventAsync(db, uri.AbsoluteUri, "WebsiteError", "Warning",
+                        responseInfo, website.BaselineHash, HashText(responseInfo));
+                    await db.SaveChangesAsync();
+                }
 
-            result = $"Baseline saved. {responseInfo}";
-        }
-        else if (updateBaseline)
-        {
-            website.BaselineHash = hash;
-            website.BaselineCreatedAt = now;
-            website.LastCheckedAt = now;
-            result = $"Baseline updated. {responseInfo}";
-        }
-        else if (website.BaselineHash == hash)
-        {
-            website.LastCheckedAt = now;
-            result = $"No change detected. {responseInfo}";
-        }
-        else
-        {
-            website.LastCheckedAt = now;
-            result = $"POTENTIAL DEFACEMENT: Website content or response changed. Review it before updating the baseline. {responseInfo}";
-        }
+                return $"WEBSITE ERROR: {responseInfo}. Baseline was not changed.";
+            }
 
-        await db.SaveChangesAsync();
-        return result;
+            var body = await response.Content.ReadAsStringAsync();
+            var normalizedBody = Regex.Replace(body, @"\s+", " ").Trim();
+            var titleMatch = Regex.Match(body, @"<title\b[^>]*>(.*?)</title>",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            var title = titleMatch.Success
+                ? Regex.Replace(WebUtility.HtmlDecode(titleMatch.Groups[1].Value), @"\s+", " ").Trim()
+                : "(no page title)";
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
+            var page = $"{(int)response.StatusCode}|{location}|{contentType}|{title}|{normalizedBody}";
+            var hash = HashText(page);
+
+            if (website is null)
+            {
+                db.Websites.Add(new Website
+                {
+                    Url = uri.AbsoluteUri,
+                    BaselineHash = hash,
+                    BaselineCreatedAt = now,
+                    LastCheckedAt = now
+                });
+
+                await db.SaveChangesAsync();
+                return $"Baseline saved. {responseInfo}";
+            }
+
+            website.LastCheckedAt = now;
+
+            if (updateBaseline)
+            {
+                var oldHash = website.BaselineHash;
+                website.BaselineHash = hash;
+                website.BaselineCreatedAt = now;
+
+                await AddEventAsync(db, uri.AbsoluteUri, "BaselineUpdated", "Info",
+                    $"The approved baseline was updated. Page title: {title}",
+                    oldHash, hash);
+
+                await db.SaveChangesAsync();
+                return $"Baseline updated. {responseInfo}";
+            }
+
+            if (website.BaselineHash == hash)
+            {
+                var lastEvent = await db.DetectionEvents
+                    .Where(x => x.WebsiteUrl == uri.AbsoluteUri)
+                    .OrderByDescending(x => x.DetectedAt)
+                    .FirstOrDefaultAsync();
+
+                if (lastEvent?.EventType == "PotentialDefacement")
+                {
+                    await AddEventAsync(db, uri.AbsoluteUri, "WebsiteRestored", "Info",
+                        "The website matches its approved baseline again.",
+                        lastEvent.CurrentHash, hash);
+                }
+
+                await db.SaveChangesAsync();
+                return $"No change detected. {responseInfo}";
+            }
+
+            await AddEventAsync(db, uri.AbsoluteUri, "PotentialDefacement", "High",
+                $"Website content or response changed. Page title: {title}. {responseInfo}",
+                website.BaselineHash, hash);
+
+            await db.SaveChangesAsync();
+            return $"POTENTIAL DEFACEMENT: Website content or response changed. Page title: {title}. Review it before updating the baseline.";
+        }
     }
 
     private async Task MonitorSavedWebsitesAsync()
@@ -202,17 +292,13 @@ public partial class MainWindow : Window
 
             await using (var db = new WebGaurdDbContext())
             {
-                await db.Database.EnsureCreatedAsync();
-                urls = await db.Websites
-                    .Select(x => x.Url)
-                    .ToListAsync();
+                await PrepareDatabaseAsync(db);
+                urls = await db.Websites.Select(x => x.Url).ToListAsync();
             }
 
             if (urls.Count == 0)
             {
-                await using var db = new WebGaurdDbContext();
-                var databaseName = db.Database.GetDbConnection().Database;
-                StatusText.Text = $"MariaDB connected: {databaseName}. No websites saved yet. Enter a URL and click Check Website.";
+                StatusText.Text = "Ready. Enter a website and click Check Website to save its baseline.";
                 return;
             }
 
@@ -227,26 +313,26 @@ public partial class MainWindow : Window
 
                     if (result.StartsWith("POTENTIAL DEFACEMENT", StringComparison.Ordinal))
                         alerts.Add(result);
-                    else if (result.StartsWith("WEBSITE ERROR", StringComparison.Ordinal))
+                    else if (result.StartsWith("WEBSITE ERROR", StringComparison.Ordinal) ||
+                             result.StartsWith("WEBSITE CONNECTION ERROR", StringComparison.Ordinal))
                         errors.Add(result);
                 }
                 catch (Exception ex)
                 {
-                    errors.Add($"{url}: {ex.Message}");
+                    errors.Add($"{url}: {ex.GetBaseException().Message}");
                 }
             }
 
             if (alerts.Count > 0)
-                StatusText.Text = $"{alerts.Count} POTENTIAL DEFACEMENT alert(s). {alerts[0]}";
+                StatusText.Text = $"{alerts.Count} potential defacement alert(s). {alerts[0]}";
             else if (errors.Count > 0)
-                StatusText.Text = $"Monitoring completed with {errors.Count} website error(s). {errors[0]}";
+                StatusText.Text = $"{errors.Count} website error(s). {errors[0]}";
             else
-                StatusText.Text = $"Automatic check complete. {urls.Count} website(s) checked. No changes detected.";
+                StatusText.Text = $"Monitoring complete. {urls.Count} website(s) checked. No changes detected.";
         }
         catch (Exception ex)
         {
-            var error = ex.GetBaseException();
-            StatusText.Text = $"MariaDB / monitoring error ({error.GetType().Name}): {error.Message}";
+            ShowError("MONITORING ERROR", ex);
         }
         finally
         {
@@ -255,10 +341,60 @@ public partial class MainWindow : Window
         }
     }
 
+    private static async Task AddEventAsync(
+        WebGaurdDbContext db, string url, string type, string severity,
+        string details, string previousHash, string currentHash)
+    {
+        var lastEvent = await db.DetectionEvents
+            .Where(x => x.WebsiteUrl == url)
+            .OrderByDescending(x => x.DetectedAt)
+            .FirstOrDefaultAsync();
+
+        if (lastEvent?.EventType == type && lastEvent.CurrentHash == currentHash)
+            return;
+
+        db.DetectionEvents.Add(new DetectionEvent
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            WebsiteUrl = url,
+            EventType = type,
+            Severity = severity,
+            Details = details.Length > 2000 ? details[..2000] : details,
+            PreviousHash = previousHash,
+            CurrentHash = currentHash,
+            DetectedAt = DateTime.UtcNow
+        });
+    }
+
+    private static async Task PrepareDatabaseAsync(WebGaurdDbContext db)
+    {
+        await db.Database.EnsureCreatedAsync();
+
+        try
+        {
+            await db.DetectionEvents.AnyAsync();
+        }
+        catch (MySqlException ex) when (ex.Number == 1146)
+        {
+            await db.Database.MigrateAsync();
+        }
+    }
+
+    private static string HashText(string value) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private void ShowError(string title, Exception ex)
+    {
+        var error = ex.GetBaseException();
+        StatusText.Text = $"{title}: {error.Message}";
+        MessageBox.Show(StatusText.Text, "WebGaurd", MessageBoxButton.OK, MessageBoxImage.Error);
+    }
+
     private void SetButtons(bool enabled)
     {
         CheckButton.IsEnabled = enabled;
         UpdateBaselineButton.IsEnabled = enabled;
+        EventsButton.IsEnabled = enabled;
     }
 }
 
@@ -271,9 +407,36 @@ public class Website
     public DateTime LastCheckedAt { get; set; }
 }
 
+public class DetectionEvent
+{
+    [MaxLength(32)]
+    public string Id { get; set; } = "";
+
+    [MaxLength(512)]
+    public string WebsiteUrl { get; set; } = "";
+
+    [MaxLength(64)]
+    public string EventType { get; set; } = "";
+
+    [MaxLength(16)]
+    public string Severity { get; set; } = "";
+
+    public string Details { get; set; } = "";
+
+    [MaxLength(64)]
+    public string PreviousHash { get; set; } = "";
+
+    [MaxLength(64)]
+    public string CurrentHash { get; set; } = "";
+
+    public DateTime DetectedAt { get; set; }
+    public bool IsAcknowledged { get; set; }
+}
+
 public class WebGaurdDbContext : DbContext
 {
     public DbSet<Website> Websites => Set<Website>();
+    public DbSet<DetectionEvent> DetectionEvents => Set<DetectionEvent>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder options)
     {
@@ -285,8 +448,36 @@ public class WebGaurdDbContext : DbContext
             .GetProperty("MariaDb")
             .GetString()!;
 
-        options.UseMySql(
-            connectionString,
+        options.UseMySql(connectionString,
             new MariaDbServerVersion(new Version(12, 2, 2)));
+    }
+}
+
+[DbContext(typeof(WebGaurdDbContext))]
+[Migration("202612280001_AddDetectionEvents")]
+public sealed class AddDetectionEventsMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "DetectionEvents",
+            columns: table => new
+            {
+                Id = table.Column<string>(type: "varchar(32)", maxLength: 32, nullable: false),
+                WebsiteUrl = table.Column<string>(type: "varchar(512)", maxLength: 512, nullable: false),
+                EventType = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false),
+                Severity = table.Column<string>(type: "varchar(16)", maxLength: 16, nullable: false),
+                Details = table.Column<string>(type: "longtext", nullable: false),
+                PreviousHash = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false),
+                CurrentHash = table.Column<string>(type: "varchar(64)", maxLength: 64, nullable: false),
+                DetectedAt = table.Column<DateTime>(type: "datetime(6)", nullable: false),
+                IsAcknowledged = table.Column<bool>(type: "tinyint(1)", nullable: false)
+            },
+            constraints: table => table.PrimaryKey("PK_DetectionEvents", x => x.Id));
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropTable(name: "DetectionEvents");
     }
 }
