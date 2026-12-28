@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,7 +16,8 @@ public partial class MainWindow : Window
         AllowAutoRedirect = false
     })
     {
-        Timeout = TimeSpan.FromSeconds(15)
+        Timeout = TimeSpan.FromSeconds(15),
+        MaxResponseContentBufferSize = 5 * 1024 * 1024
     };
 
     public MainWindow()
@@ -50,11 +52,11 @@ public partial class MainWindow : Window
         try
         {
             using var response = await Http.GetAsync(uri);
-            var body = await response.Content.ReadAsStringAsync();
             var location = response.Headers.Location?.ToString() ?? "";
-            var content = $"{(int)response.StatusCode}|{location}|{body}";
-            var hash = Convert.ToHexString(
-                SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+            var responseInfo = $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}";
+
+            if (location.Length > 0)
+                responseInfo += $" | Redirect: {location}";
 
             await using var db = new WebGaurdDbContext();
             await db.Database.EnsureCreatedAsync();
@@ -63,10 +65,25 @@ public partial class MainWindow : Window
                 x => x.Url == uri.AbsoluteUri);
 
             var now = DateTime.UtcNow;
-            var responseInfo = $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}";
 
-            if (location.Length > 0)
-                responseInfo += $" | Redirect: {location}";
+            if ((int)response.StatusCode >= 400)
+            {
+                if (website is not null)
+                {
+                    website.LastCheckedAt = now;
+                    await db.SaveChangesAsync();
+                }
+
+                StatusText.Text = $"WEBSITE ERROR: {responseInfo}. Baseline was not changed.";
+                return;
+            }
+
+            var body = await response.Content.ReadAsStringAsync();
+            var normalizedBody = Regex.Replace(body, @"\s+", " ").Trim();
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
+            var page = $"{(int)response.StatusCode}|{location}|{contentType}|{normalizedBody}";
+            var hash = Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(page)));
 
             if (website is null)
             {
@@ -96,7 +113,7 @@ public partial class MainWindow : Window
             {
                 website.LastCheckedAt = now;
                 StatusText.Text =
-                    $"CHANGE DETECTED. Review the website before updating its baseline. {responseInfo}";
+                    $"POTENTIAL DEFACEMENT: The website differs from its approved baseline. Review it before updating the baseline. {responseInfo}";
             }
 
             await db.SaveChangesAsync();
