@@ -7,6 +7,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -31,6 +33,7 @@ public partial class MainWindow : Window
     };
 
     private bool _isBusy;
+    private bool _databaseReady;
 
     public MainWindow()
     {
@@ -40,9 +43,86 @@ public partial class MainWindow : Window
         _monitorTimer.Tick += async (_, _) => await MonitorSavedWebsitesAsync();
     }
 
+    private void DashboardNav_Click(object sender, RoutedEventArgs e) =>
+        ShowPage(DashboardPage, DashboardNavButton);
+
+    private void DetectorNav_Click(object sender, RoutedEventArgs e) =>
+        ShowPage(DetectorPage, DetectorNavButton);
+
+    private void WebsitesNav_Click(object sender, RoutedEventArgs e) =>
+        ShowPage(WebsitesPage, WebsitesNavButton);
+
+    private void EventsNav_Click(object sender, RoutedEventArgs e) =>
+        ShowPage(EventsPage, EventsNavButton);
+
+    private void SettingsNav_Click(object sender, RoutedEventArgs e) =>
+        ShowPage(SettingsPage, SettingsNavButton);
+
+    private void ShowPage(Grid page, Button selectedButton)
+    {
+        DashboardPage.Visibility = Visibility.Collapsed;
+        DetectorPage.Visibility = Visibility.Collapsed;
+        WebsitesPage.Visibility = Visibility.Collapsed;
+        EventsPage.Visibility = Visibility.Collapsed;
+        SettingsPage.Visibility = Visibility.Collapsed;
+        page.Visibility = Visibility.Visible;
+
+        foreach (var button in new[]
+        {
+            DashboardNavButton, DetectorNavButton, WebsitesNavButton,
+            EventsNavButton, SettingsNavButton
+        })
+        {
+            button.Background = Brushes.Transparent;
+            button.Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225));
+        }
+
+        selectedButton.Background = new SolidColorBrush(Color.FromRgb(29, 78, 216));
+        selectedButton.Foreground = Brushes.White;
+    }
+
+    private void AutoMonitoring_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded)
+            return;
+
+        UpdateMonitoringSchedule();
+        StatusText.Text = AutoMonitoringToggle.IsChecked == true
+            ? "Automatic monitoring enabled."
+            : "Automatic monitoring paused. Manual scans are still available.";
+    }
+
+    private void ScanInterval_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || ScanIntervalCombo.SelectedItem is not ComboBoxItem item ||
+            !int.TryParse(item.Tag?.ToString(), out var minutes))
+            return;
+
+        _monitorTimer.Interval = TimeSpan.FromMinutes(minutes);
+        StatusText.Text = $"Automatic scan interval set to every {minutes} minute(s).";
+    }
+
+    private void UpdateMonitoringSchedule()
+    {
+        if (_databaseReady && AutoMonitoringToggle.IsChecked == true)
+        {
+            _monitorTimer.Start();
+            SidebarStatusText.Text = "AUTOMATIC MONITORING ON";
+        }
+        else
+        {
+            _monitorTimer.Stop();
+            SidebarStatusText.Text = _databaseReady
+                ? "MONITORING PAUSED"
+                : "DATABASE OFFLINE";
+        }
+    }
+
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         StatusText.Text = "Connecting to MariaDB...";
+        DatabaseStatusText.Text = "Connecting to MariaDB...";
+        DashboardDatabaseText.Text = "Connecting to MariaDB...";
 
         try
         {
@@ -55,15 +135,24 @@ public partial class MainWindow : Window
             var count = await db.Websites.CountAsync();
 
             await db.Database.CloseConnectionAsync();
-            StatusText.Text = $"Connected to {database}. {count} website(s) saved.";
+
+            _databaseReady = true;
+            DatabaseStatusText.Text = $"Connected to {database}";
+            DashboardDatabaseText.Text = $"MariaDB connected · {count} saved website(s)";
             await RefreshDashboardAsync();
-            _monitorTimer.Start();
+            UpdateMonitoringSchedule();
+
+            StatusText.Text = $"Connected to {database}. {count} website(s) saved.";
 
             if (count > 0)
                 await MonitorSavedWebsitesAsync();
         }
         catch (Exception ex)
         {
+            _databaseReady = false;
+            DatabaseStatusText.Text = "MariaDB connection failed.";
+            DashboardDatabaseText.Text = "Database connection needs attention.";
+            UpdateMonitoringSchedule();
             ShowError("DATABASE ERROR", ex);
         }
     }
@@ -396,8 +485,13 @@ public partial class MainWindow : Window
             });
             var events = await db.DetectionEvents
                 .OrderByDescending(x => x.DetectedAt)
-                .Take(100)
+                .Take(500)
                 .ToListAsync();
+
+            var visibleEvents = events
+                .Where(x => x.EventType != "BaselineCreated" &&
+                            x.EventType != "BaselineUpdated")
+                .ToList();
 
             WebsiteCountText.Text = websites.Count.ToString();
             AlertCountText.Text = openAlerts.ToString();
@@ -424,19 +518,14 @@ public partial class MainWindow : Window
                 };
             }).ToList();
 
-            EventsGrid.ItemsSource = events
-                .Where(x => x.EventType != "BaselineCreated" &&
-                            x.EventType != "BaselineUpdated")
-                .Take(20)
-                .Select(x => new EventRow
-                {
-                    Type = x.EventType,
-                    Severity = x.Severity,
-                    Website = x.WebsiteUrl,
-                    Detected = x.DetectedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
-                    Details = x.Details.Length > 320 ? x.Details[..320] + "..." : x.Details,
-                    Review = x.IsAcknowledged ? "Reviewed" : "New"
-                }).ToList();
+            DashboardEventsGrid.ItemsSource = visibleEvents
+                .Take(8)
+                .Select(ToEventRow)
+                .ToList();
+
+            AllEventsGrid.ItemsSource = visibleEvents
+                .Select(ToEventRow)
+                .ToList();
         }
         catch (Exception ex)
         {
@@ -444,6 +533,16 @@ public partial class MainWindow : Window
             StatusText.Text = $"Dashboard error: {error.Message}";
         }
     }
+
+    private static EventRow ToEventRow(DetectionEvent item) => new()
+    {
+        Type = item.EventType,
+        Severity = item.Severity,
+        Website = item.WebsiteUrl,
+        Detected = item.DetectedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+        Details = item.Details.Length > 320 ? item.Details[..320] + "..." : item.Details,
+        Review = item.IsAcknowledged ? "Reviewed" : "New"
+    };
 
     private static async Task AddEventAsync(
         WebGaurdDbContext db, string url, string type, string severity,
