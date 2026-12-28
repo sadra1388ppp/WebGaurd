@@ -79,7 +79,8 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Check failed: {ex.Message}";
+            var error = ex.GetBaseException();
+            StatusText.Text = $"Check failed ({error.GetType().Name}): {error.Message}";
         }
         finally
         {
@@ -90,15 +91,15 @@ public partial class MainWindow : Window
 
     private async Task<string> CheckUrlAsync(Uri uri, bool updateBaseline)
     {
+        await using var db = new WebGaurdDbContext();
+        await db.Database.EnsureCreatedAsync();
+
         using var response = await Http.GetAsync(uri);
         var location = response.Headers.Location?.ToString() ?? "";
         var responseInfo = $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}";
 
         if (location.Length > 0)
             responseInfo += $" | Redirect: {location}";
-
-        await using var db = new WebGaurdDbContext();
-        await db.Database.EnsureCreatedAsync();
 
         var website = await db.Websites.SingleOrDefaultAsync(
             x => x.Url == uri.AbsoluteUri);
@@ -181,7 +182,9 @@ public partial class MainWindow : Window
 
             if (urls.Count == 0)
             {
-                StatusText.Text = "Ready. Enter a website and click Check Website to save its baseline.";
+                await using var db = new WebGaurdDbContext();
+                var databaseName = db.Database.GetDbConnection().Database;
+                StatusText.Text = $"MariaDB connected: {databaseName}. No websites saved yet. Enter a URL and click Check Website.";
                 return;
             }
 
@@ -214,7 +217,8 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"MariaDB / monitoring error: {ex.Message}";
+            var error = ex.GetBaseException();
+            StatusText.Text = $"MariaDB / monitoring error ({error.GetType().Name}): {error.Message}";
         }
         finally
         {
