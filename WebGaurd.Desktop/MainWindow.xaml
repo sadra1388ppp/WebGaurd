@@ -457,6 +457,10 @@
                 </Grid.RowDefinitions>
 
                 <Grid Grid.Row="0" Margin="0,0,0,18">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <StackPanel>
                         <TextBlock Text="Event History" FontSize="28" FontWeight="Bold" Foreground="#172554" />
                         <TextBlock Text="Review changes, errors, and monitoring events."
