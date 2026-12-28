@@ -52,7 +52,7 @@
                 CornerRadius="6"
                 Padding="12">
             <TextBlock x:Name="StatusText"
-                       Text="The first check saves a baseline. Later checks detect changes."
+                       Text="Starting WebGaurd..."
                        TextWrapping="Wrap"
                        VerticalAlignment="Center" />
         </Border>
