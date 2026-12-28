@@ -37,3 +37,7 @@ dotnet run --project .\WebGaurd.Desktop\WebGaurd.Desktop.csproj
 ## Database approach
 
 All database access uses Entity Framework Core and LINQ. There are no hand-written SQL queries or raw SQL strings.
+
+## MariaDB startup check
+
+When the app opens, it creates the database schema if needed, opens a real MariaDB connection, and reads the number of saved websites. The status area displays the connected server/database and count. If the connection or `Websites` table fails, WebGaurd displays the detailed error in the status area and an error dialog.
