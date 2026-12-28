@@ -1,19 +1,21 @@
 # WebGaurd
 
-A tiny WPF website defacement-change detector.
+A small WPF website defacement-change detector.
 
 ## What it does
 
 - Enter a website URL and click **Check Website**.
 - The first successful check saves a SHA-256 fingerprint as the approved baseline.
-- Later checks compare the current HTTP response and normalized page content with that baseline.
-- Whitespace is normalized to reduce simple formatting-only changes.
+- Later checks compare the HTTP status, redirect location, content type, and normalized response body with that baseline.
+- Whitespace is normalized to reduce formatting-only differences.
 - HTTP errors (400 and above) are reported separately and never replace the baseline.
 - A different response is reported as **POTENTIAL DEFACEMENT**.
 - **Update Baseline** replaces the saved fingerprint only when you choose to approve the current website state.
-- The baseline is stored in MariaDB.
+- Every website that has been checked once is saved in MariaDB.
+- While WebGaurd is open, it automatically checks all saved websites every five minutes.
+- The same baseline is kept until you explicitly update it. A changed website therefore continues to trigger an alert.
 
-A detected change is not proof of an attack. Normal content updates can also trigger a warning. The app checks one URL when you press the button; it does not monitor in the background. Only monitor websites you own or are authorized to monitor.
+A detected change is not proof of an attack. Normal content updates can also trigger a warning. WebGaurd checks the HTTP response; it does not run JavaScript like a browser. Redirects are recorded but not followed. Only monitor websites you own or are authorized to monitor.
 
 ## Requirements
 
