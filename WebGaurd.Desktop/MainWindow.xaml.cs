@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -60,12 +61,25 @@ public partial class MainWindow : Window
 
     private void ShowPage(Grid page, Button selectedButton)
     {
-        DashboardPage.Visibility = Visibility.Collapsed;
-        DetectorPage.Visibility = Visibility.Collapsed;
-        WebsitesPage.Visibility = Visibility.Collapsed;
-        EventsPage.Visibility = Visibility.Collapsed;
-        SettingsPage.Visibility = Visibility.Collapsed;
+        var pages = new[]
+        {
+            DashboardPage, DetectorPage, WebsitesPage, EventsPage, SettingsPage
+        };
+
+        foreach (var item in pages)
+        {
+            item.BeginAnimation(UIElement.OpacityProperty, null);
+            item.Visibility = Visibility.Collapsed;
+        }
+
+        page.Opacity = 0;
         page.Visibility = Visibility.Visible;
+        page.BeginAnimation(
+            UIElement.OpacityProperty,
+            new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            });
 
         foreach (var button in new[]
         {
@@ -74,10 +88,10 @@ public partial class MainWindow : Window
         })
         {
             button.Background = Brushes.Transparent;
-            button.Foreground = new SolidColorBrush(Color.FromRgb(203, 213, 225));
+            button.Foreground = new SolidColorBrush(Color.FromRgb(170, 183, 202));
         }
 
-        selectedButton.Background = new SolidColorBrush(Color.FromRgb(29, 78, 216));
+        selectedButton.Background = new SolidColorBrush(Color.FromRgb(49, 95, 229));
         selectedButton.Foreground = Brushes.White;
     }
 
