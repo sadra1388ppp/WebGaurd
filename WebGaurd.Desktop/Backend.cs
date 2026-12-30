@@ -14,10 +14,11 @@ namespace WebGaurd.Desktop;
 
 public sealed class Backend
 {
-    private static readonly HttpClient Http = new(new HttpClientHandler
-    {
-        AllowAutoRedirect = false
-    })
+    private static readonly HttpClient Http = new HttpClient(
+        new HttpClientHandler
+        {
+            AllowAutoRedirect = false
+        })
     {
         Timeout = TimeSpan.FromSeconds(15),
         MaxResponseContentBufferSize = 5 * 1024 * 1024
@@ -30,31 +31,33 @@ public sealed class Backend
 
     public static bool TryCreateWebsiteUri(string value, out Uri uri)
     {
-        if (Uri.TryCreate(value.Trim(), UriKind.Absolute, out var parsed) &&
-            (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps) &&
-            !parsed.IsLoopback &&
-            string.IsNullOrEmpty(parsed.UserInfo) &&
-            parsed.AbsoluteUri.Length <= 512)
-        {
-            uri = parsed;
-            return true;
-        }
-
         uri = null!;
-        return false;
+
+        if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var parsed))
+            return false;
+
+        if (parsed.Scheme != Uri.UriSchemeHttp &&
+            parsed.Scheme != Uri.UriSchemeHttps)
+            return false;
+
+        if (parsed.IsLoopback ||
+            !string.IsNullOrEmpty(parsed.UserInfo) ||
+            parsed.AbsoluteUri.Length > 512)
+            return false;
+
+        uri = parsed;
+        return true;
     }
 
     public async Task<DatabaseInfo> InitializeDatabaseAsync()
     {
         await using var db = new WebGaurdDbContext();
+
         await PrepareDatabaseAsync(db);
-        await db.Database.OpenConnectionAsync();
 
         var connection = db.Database.GetDbConnection();
-        var databaseName = $"{connection.DataSource}/{connection.Database}";
-        var websiteCount = await db.Websites.CountAsync();
-
-        await db.Database.CloseConnectionAsync();
+        string databaseName = $"{connection.DataSource}/{connection.Database}";
+        int websiteCount = await db.Websites.CountAsync();
 
         return new DatabaseInfo
         {
@@ -74,9 +77,9 @@ public sealed class Backend
         return await CheckUrlAsync(uri, false);
     }
 
-    public async Task<string> CheckWebsiteAsync(Uri uri, bool updateBaseline)
+    public Task<string> CheckWebsiteAsync(Uri uri, bool updateBaseline)
     {
-        return await CheckUrlAsync(uri, updateBaseline);
+        return CheckUrlAsync(uri, updateBaseline);
     }
 
     public async Task RemoveWebsiteAsync(string url)
@@ -146,7 +149,7 @@ public sealed class Backend
         return $"Scan complete. {urls.Count} website(s) checked; no changes detected.";
     }
 
-        public async Task<DashboardSnapshot> GetDashboardSnapshotAsync()
+    public async Task<DashboardSnapshot> GetDashboardSnapshotAsync()
     {
         await using var db = new WebGaurdDbContext();
 
@@ -259,7 +262,7 @@ public sealed class Backend
         };
     }
 
-        private async Task<string> CheckUrlAsync(Uri uri, bool updateBaseline)
+    private async Task<string> CheckUrlAsync(Uri uri, bool updateBaseline)
     {
         await using var db = new WebGaurdDbContext();
 
@@ -275,7 +278,7 @@ public sealed class Backend
         {
             var message = ex.GetBaseException().Message;
 
-            if (website is not null)
+            if (website != null)
             {
                 website.LastCheckedAt = DateTime.UtcNow;
                 await AddEventAsync(db, uri.AbsoluteUri, "ConnectionError", "Warning",
@@ -297,7 +300,7 @@ public sealed class Backend
 
             if ((int)response.StatusCode >= 400)
             {
-                if (website is not null)
+                if (website != null)
                 {
                     website.LastCheckedAt = now;
                     await AddEventAsync(db, uri.AbsoluteUri, "WebsiteError", "Warning",
@@ -313,10 +316,10 @@ public sealed class Backend
             var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
             var pageHash = HashText($"{(int)response.StatusCode}|{location}|{contentType}|{pageText}");
 
-            if (website is not null)
+            if (website != null)
                 await RecordConnectivityRecoveryAsync(db, uri.AbsoluteUri, pageHash);
 
-            if (website is null)
+            if (website == null)
             {
                 db.Websites.Add(new Website
                 {
@@ -400,16 +403,27 @@ public sealed class Backend
         html = Regex.Replace(html, @"<[^>]+>", " ");
         html = WebUtility.HtmlDecode(html);
 
-        var text = string.Join("\n", html.Split('\n')
-            .Select(line => Regex.Replace(line, @"\s+", " ").Trim())
-            .Where(line => line.Length > 0));
+        var cleanLines = new List<string>();
 
-        return text.Length > 60000 ? text[..60000] : text;
+        foreach (string line in html.Split('\n'))
+        {
+            string cleanLine = Regex.Replace(line, @"\s+", " ").Trim();
+
+            if (cleanLine.Length > 0)
+                cleanLines.Add(cleanLine);
+        }
+
+        string text = string.Join("\n", cleanLines);
+
+        if (text.Length > 60000)
+            text = text.Substring(0, 60000);
+
+        return text;
     }
 
     
 
-        private static async Task RecordConnectivityRecoveryAsync(
+    private static async Task RecordConnectivityRecoveryAsync(
         WebGaurdDbContext db, string url, string currentHash)
     {
         var latestConnectivityState = await db.DetectionEvents
@@ -422,7 +436,7 @@ public sealed class Backend
             .Select(x => new { x.EventType, x.CurrentHash })
             .FirstOrDefaultAsync();
 
-        if (latestConnectivityState is not null &&
+        if (latestConnectivityState != null &&
             (latestConnectivityState.EventType == "WebsiteError" ||
              latestConnectivityState.EventType == "ConnectionError"))
         {
@@ -456,7 +470,7 @@ public sealed class Backend
         };
     }
 
-        private static async Task AddEventAsync(
+    private static async Task AddEventAsync(
         WebGaurdDbContext db, string url, string type, string severity,
         string details, string previousHash, string currentHash)
     {
@@ -495,7 +509,7 @@ public sealed class Backend
         });
     }
 
-        private static async Task PrepareDatabaseAsync(WebGaurdDbContext db)
+    private static async Task PrepareDatabaseAsync(WebGaurdDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
 
@@ -503,8 +517,11 @@ public sealed class Backend
         {
             await db.DetectionEvents.AnyAsync();
         }
-        catch (MySqlException ex) when (ex.Number == 1146)
+        catch (MySqlException ex)
         {
+            if (ex.Number != 1146)
+                throw;
+
             await db.Database.MigrateAsync();
         }
     }
@@ -516,8 +533,7 @@ public sealed class Backend
 
         return Convert.ToHexString(hashBytes);
     }
-
-    }
+}
 
 public sealed class DatabaseInfo
 {
@@ -531,9 +547,9 @@ public sealed class DashboardSnapshot
     public int AlertCount { get; set; }
     public string LastScan { get; set; } = "";
     public string DatabaseStatus { get; set; } = "";
-    public List<WebsiteRow> Websites { get; set; } = [];
-    public List<EventRow> RecentEvents { get; set; } = [];
-    public List<EventRow> Events { get; set; } = [];
+    public List<WebsiteRow> Websites { get; set; } = new List<WebsiteRow>();
+    public List<EventRow> RecentEvents { get; set; } = new List<EventRow>();
+    public List<EventRow> Events { get; set; } = new List<EventRow>();
 }
 
 public class WebsiteRow
@@ -593,15 +609,16 @@ public class WebGaurdDbContext : DbContext
 
     protected override void OnConfiguring(DbContextOptionsBuilder options)
     {
-        using var settings = JsonDocument.Parse(
-            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "appsettings.json")));
+        string settingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+        string settingsText = File.ReadAllText(settingsPath);
 
-        var connectionString = settings.RootElement
-            .GetProperty("ConnectionStrings")
-            .GetProperty("MariaDb")
-            .GetString()!;
+        using var settings = JsonDocument.Parse(settingsText);
 
-        options.UseMySql(connectionString,
+        var connectionStrings = settings.RootElement.GetProperty("ConnectionStrings");
+        string connectionString = connectionStrings.GetProperty("MariaDb").GetString()!;
+
+        options.UseMySql(
+            connectionString,
             new MariaDbServerVersion(new Version(12, 2, 2)));
     }
 }
