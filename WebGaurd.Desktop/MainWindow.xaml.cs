@@ -389,8 +389,6 @@ public partial class MainWindow : Window
                 return $"No change detected. {responseInfo}";
             }
 
-            var difference = BuildDifference
-
             var difference = BuildDifference(baseline.Details, pageText);
             await AddEventAsync(db, uri.AbsoluteUri, "PotentialDefacement", "High",
                 difference, website.BaselineHash, pageHash);
