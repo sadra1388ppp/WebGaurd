@@ -156,25 +156,23 @@ public sealed class Backend
 
         var websiteUrls = websites.Select(x => x.Url).Distinct().ToList();
 
-        // Get the latest detection and connection events for each website.
+        string[] detectionTypes =
+        {
+            "BaselineCreated", "BaselineUpdated", "BaselineRequired",
+            "PotentialDefacement", "WebsiteRestored"
+        };
+
+        string[] connectionTypes =
+        {
+            "WebsiteError", "ConnectionError", "WebsiteHealthy"
+        };
+
         var statusEvents = await db.DetectionEvents
             .Where(x => websiteUrls.Contains(x.WebsiteUrl) &&
-                (x.EventType == "BaselineCreated" ||
-                 x.EventType == "BaselineUpdated" ||
-                 x.EventType == "BaselineRequired" ||
-                 x.EventType == "PotentialDefacement" ||
-                 x.EventType == "WebsiteRestored" ||
-                 x.EventType == "WebsiteError" ||
-                 x.EventType == "ConnectionError" ||
-                 x.EventType == "WebsiteHealthy"))
+                (detectionTypes.Contains(x.EventType) || connectionTypes.Contains(x.EventType)))
             .OrderByDescending(x => x.DetectedAt)
             .ThenByDescending(x => x.Id)
-            .Select(x => new
-            {
-                x.WebsiteUrl,
-                x.EventType,
-                x.DetectedAt
-            })
+            .Select(x => new { x.WebsiteUrl, x.EventType, x.DetectedAt })
             .ToListAsync();
 
         var latestDetectionStates = new Dictionary<string, string>();
@@ -183,29 +181,17 @@ public sealed class Backend
 
         foreach (var item in statusEvents)
         {
-            if (item.EventType == "BaselineCreated" ||
-                item.EventType == "BaselineUpdated" ||
-                item.EventType == "BaselineRequired" ||
-                item.EventType == "PotentialDefacement" ||
-                item.EventType == "WebsiteRestored")
-            {
-                if (!latestDetectionStates.ContainsKey(item.WebsiteUrl))
-                    latestDetectionStates.Add(item.WebsiteUrl, item.EventType);
-            }
+            if (detectionTypes.Contains(item.EventType) &&
+                !latestDetectionStates.ContainsKey(item.WebsiteUrl))
+                latestDetectionStates[item.WebsiteUrl] = item.EventType;
 
-            if (item.EventType == "WebsiteError" ||
-                item.EventType == "ConnectionError" ||
-                item.EventType == "WebsiteHealthy")
-            {
-                if (!latestConnectivityStates.ContainsKey(item.WebsiteUrl))
-                    latestConnectivityStates.Add(item.WebsiteUrl, item.EventType);
-            }
+            if (connectionTypes.Contains(item.EventType) &&
+                !latestConnectivityStates.ContainsKey(item.WebsiteUrl))
+                latestConnectivityStates[item.WebsiteUrl] = item.EventType;
 
             if (item.EventType == "PotentialDefacement" &&
                 !lastChanges.ContainsKey(item.WebsiteUrl))
-            {
-                lastChanges.Add(item.WebsiteUrl, item.DetectedAt);
-            }
+                lastChanges[item.WebsiteUrl] = item.DetectedAt;
         }
 
         int changedSites = latestDetectionStates.Values.Count(
@@ -232,28 +218,21 @@ public sealed class Backend
 
         foreach (var site in websites)
         {
-            string state = "Monitoring";
+            latestDetectionStates.TryGetValue(site.Url, out var detectionState);
+            latestConnectivityStates.TryGetValue(site.Url, out var connectionState);
 
-            if (latestDetectionStates.TryGetValue(site.Url, out var detectionState))
-            {
-                if (detectionState == "PotentialDefacement")
-                    state = "Potential change";
-                else if (detectionState == "BaselineRequired")
-                    state = "Baseline required";
-            }
+            string state;
 
-            if (state == "Monitoring" &&
-                latestConnectivityStates.TryGetValue(site.Url, out var connectionState))
-            {
-                if (connectionState == "WebsiteError" ||
-                    connectionState == "ConnectionError")
-                {
-                    state = "Connection issue";
-                }
-            }
+            if (detectionState == "PotentialDefacement")
+                state = "Potential change";
+            else if (detectionState == "BaselineRequired")
+                state = "Baseline required";
+            else if (connectionState == "WebsiteError" || connectionState == "ConnectionError")
+                state = "Connection issue";
+            else
+                state = "Monitoring";
 
             string lastChange = "No changes";
-
             if (lastChanges.TryGetValue(site.Url, out var changedAt))
                 lastChange = changedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
