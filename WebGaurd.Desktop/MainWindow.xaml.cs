@@ -186,27 +186,44 @@ public partial class MainWindow : Window
         await MonitorSavedWebsitesAsync();
     }
 
+
     private async void ReviewAlerts_Click(object sender, RoutedEventArgs e)
     {
+        if (_isBusy)
+            return;
+
+        _isBusy = true;
+        SetButtons(false);
+
         try
         {
             await using var db = new WebGaurdDbContext();
             await PrepareDatabaseAsync(db);
 
-            var alerts = await db.DetectionEvents
-                .Where(x => x.EventType == "PotentialDefacement" && !x.IsAcknowledged)
+            var websiteUrls = await db.Websites
+                .Select(x => x.Url)
                 .ToListAsync();
+
+            var latestStates = await GetLatestDetectionStatesAsync(db, websiteUrls);
+            var alerts = latestStates.Values
+                .Where(x => x.EventType == "PotentialDefacement" && !x.IsAcknowledged)
+                .ToList();
 
             foreach (var alert in alerts)
                 alert.IsAcknowledged = true;
 
             await db.SaveChangesAsync();
-            StatusText.Text = $"{alerts.Count} alert(s) marked as reviewed.";
-            await RefreshDashboardAsync();
+            StatusText.Text = alerts.Count + " active alert(s) marked as reviewed.";
         }
         catch (Exception ex)
         {
             ShowError("REVIEW ERROR", ex);
+        }
+        finally
+        {
+            _isBusy = false;
+            SetButtons(true);
+            await RefreshDashboardAsync();
         }
     }
 
@@ -299,6 +316,9 @@ public partial class MainWindow : Window
             var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
             var pageHash = HashText($"{(int)response.StatusCode}|{location}|{contentType}|{pageText}");
 
+            if (website is not null)
+                await RecordConnectivityRecoveryAsync(db, uri.AbsoluteUri, pageHash);
+
             if (website is null)
             {
                 db.Websites.Add(new Website
@@ -344,23 +364,32 @@ public partial class MainWindow : Window
                 return "BASELINE REVIEW REQUIRED: Click Update Baseline after reviewing this website.";
             }
 
+
             if (website.BaselineHash == pageHash)
             {
-                var lastEvent = await db.DetectionEvents
-                    .Where(x => x.WebsiteUrl == uri.AbsoluteUri)
+                var latestDetectionState = await db.DetectionEvents
+                    .Where(x => x.WebsiteUrl == uri.AbsoluteUri &&
+                        (x.EventType == "BaselineCreated" ||
+                         x.EventType == "BaselineUpdated" ||
+                         x.EventType == "BaselineRequired" ||
+                         x.EventType == "PotentialDefacement" ||
+                         x.EventType == "WebsiteRestored"))
                     .OrderByDescending(x => x.DetectedAt)
+                    .ThenByDescending(x => x.Id)
                     .FirstOrDefaultAsync();
 
-                if (lastEvent?.EventType == "PotentialDefacement")
+                if (latestDetectionState?.EventType == "PotentialDefacement")
                 {
                     await AddEventAsync(db, uri.AbsoluteUri, "WebsiteRestored", "Info",
                         "The website content matches its approved baseline again.",
-                        lastEvent.CurrentHash, pageHash);
+                        latestDetectionState.CurrentHash, pageHash);
                 }
 
                 await db.SaveChangesAsync();
                 return $"No change detected. {responseInfo}";
             }
+
+            var difference = BuildDifference
 
             var difference = BuildDifference(baseline.Details, pageText);
             await AddEventAsync(db, uri.AbsoluteUri, "PotentialDefacement", "High",
@@ -475,6 +504,7 @@ public partial class MainWindow : Window
         }
     }
 
+
     private async Task RefreshDashboardAsync()
     {
         try
@@ -486,19 +516,20 @@ public partial class MainWindow : Window
                 .OrderByDescending(x => x.LastCheckedAt)
                 .ToListAsync();
 
-            var statusEvents = await db.DetectionEvents
-                .Where(x => x.EventType == "PotentialDefacement" ||
-                            x.EventType == "WebsiteRestored" ||
-                            x.EventType == "BaselineUpdated")
-                .OrderByDescending(x => x.DetectedAt)
-                .ToListAsync();
-            var openAlerts = websites.Count(site =>
-            {
-                var latest = statusEvents.FirstOrDefault(x => x.WebsiteUrl == site.Url);
-                return latest?.EventType == "PotentialDefacement" && !latest.IsAcknowledged;
-            });
+            var websiteUrls = websites
+                .Select(x => x.Url)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            var latestDetectionStates = await GetLatestDetectionStatesAsync(db, websiteUrls);
+            var latestConnectivityStates = await GetLatestConnectivityStatesAsync(db, websiteUrls);
+
+            var openAlerts = latestDetectionStates.Values.Count(x =>
+                x.EventType == "PotentialDefacement" && !x.IsAcknowledged);
+
             var events = await db.DetectionEvents
                 .OrderByDescending(x => x.DetectedAt)
+                .ThenByDescending(x => x.Id)
                 .Take(500)
                 .ToListAsync();
 
@@ -513,16 +544,25 @@ public partial class MainWindow : Window
                 ? "Not yet"
                 : websites.Max(x => x.LastCheckedAt).ToLocalTime().ToString("HH:mm");
 
+            DashboardDatabaseText.Text =
+                "MariaDB connected · " + websites.Count + " saved website(s)";
+            ReviewAlertsButton.IsEnabled = openAlerts > 0 && !_isBusy;
+
             WebsitesGrid.ItemsSource = websites.Select(site =>
             {
-                var last = events.FirstOrDefault(x => x.WebsiteUrl == site.Url);
-                var state = last?.EventType switch
-                {
-                    "PotentialDefacement" => "Potential change",
-                    "WebsiteError" or "ConnectionError" => "Connection issue",
-                    "BaselineRequired" => "Baseline required",
-                    _ => "Monitoring"
-                };
+                latestDetectionStates.TryGetValue(site.Url, out var detectionState);
+                latestConnectivityStates.TryGetValue(site.Url, out var connectivityState);
+
+                string state;
+                if (detectionState?.EventType == "PotentialDefacement")
+                    state = "Potential change";
+                else if (detectionState?.EventType == "BaselineRequired")
+                    state = "Baseline required";
+                else if (connectivityState?.EventType == "WebsiteError" ||
+                         connectivityState?.EventType == "ConnectionError")
+                    state = "Connection issue";
+                else
+                    state = "Monitoring";
 
                 return new WebsiteRow
                 {
@@ -544,7 +584,72 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             var error = ex.GetBaseException();
-            StatusText.Text = $"Dashboard error: {error.Message}";
+            DashboardDatabaseText.Text = "Dashboard data unavailable.";
+            StatusText.Text = "Dashboard error: " + error.Message;
+        }
+    }
+
+    private static async Task<Dictionary<string, DetectionEvent>> GetLatestDetectionStatesAsync(
+        WebGaurdDbContext db, List<string> websiteUrls)
+    {
+        if (websiteUrls.Count == 0)
+            return new Dictionary<string, DetectionEvent>(StringComparer.Ordinal);
+
+        var states = await db.DetectionEvents
+            .Where(x => websiteUrls.Contains(x.WebsiteUrl) &&
+                (x.EventType == "BaselineCreated" ||
+                 x.EventType == "BaselineUpdated" ||
+                 x.EventType == "BaselineRequired" ||
+                 x.EventType == "PotentialDefacement" ||
+                 x.EventType == "WebsiteRestored"))
+            .OrderByDescending(x => x.DetectedAt)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync();
+
+        return states
+            .GroupBy(x => x.WebsiteUrl, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+    }
+
+    private static async Task<Dictionary<string, DetectionEvent>> GetLatestConnectivityStatesAsync(
+        WebGaurdDbContext db, List<string> websiteUrls)
+    {
+        if (websiteUrls.Count == 0)
+            return new Dictionary<string, DetectionEvent>(StringComparer.Ordinal);
+
+        var states = await db.DetectionEvents
+            .Where(x => websiteUrls.Contains(x.WebsiteUrl) &&
+                (x.EventType == "WebsiteError" ||
+                 x.EventType == "ConnectionError" ||
+                 x.EventType == "WebsiteHealthy"))
+            .OrderByDescending(x => x.DetectedAt)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync();
+
+        return states
+            .GroupBy(x => x.WebsiteUrl, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+    }
+
+    private static async Task RecordConnectivityRecoveryAsync(
+        WebGaurdDbContext db, string url, string currentHash)
+    {
+        var latestConnectivityState = await db.DetectionEvents
+            .Where(x => x.WebsiteUrl == url &&
+                (x.EventType == "WebsiteError" ||
+                 x.EventType == "ConnectionError" ||
+                 x.EventType == "WebsiteHealthy"))
+            .OrderByDescending(x => x.DetectedAt)
+            .ThenByDescending(x => x.Id)
+            .FirstOrDefaultAsync();
+
+        if (latestConnectivityState is not null &&
+            (latestConnectivityState.EventType == "WebsiteError" ||
+             latestConnectivityState.EventType == "ConnectionError"))
+        {
+            await AddEventAsync(db, url, "WebsiteHealthy", "Info",
+                "The website responded successfully after a previous connectivity issue.",
+                latestConnectivityState.CurrentHash, currentHash);
         }
     }
 
@@ -558,17 +663,39 @@ public partial class MainWindow : Window
         Review = item.IsAcknowledged ? "Reviewed" : "New"
     };
 
+
     private static async Task AddEventAsync(
         WebGaurdDbContext db, string url, string type, string severity,
         string details, string previousHash, string currentHash)
     {
-        var lastEvent = await db.DetectionEvents
-            .Where(x => x.WebsiteUrl == url)
-            .OrderByDescending(x => x.DetectedAt)
-            .FirstOrDefaultAsync();
+        if (type == "PotentialDefacement")
+        {
+            var latestDetectionState = await db.DetectionEvents
+                .Where(x => x.WebsiteUrl == url &&
+                    (x.EventType == "BaselineCreated" ||
+                     x.EventType == "BaselineUpdated" ||
+                     x.EventType == "BaselineRequired" ||
+                     x.EventType == "PotentialDefacement" ||
+                     x.EventType == "WebsiteRestored"))
+                .OrderByDescending(x => x.DetectedAt)
+                .ThenByDescending(x => x.Id)
+                .FirstOrDefaultAsync();
 
-        if (lastEvent?.EventType == type && lastEvent.CurrentHash == currentHash)
-            return;
+            if (latestDetectionState?.EventType == "PotentialDefacement" &&
+                latestDetectionState.CurrentHash == currentHash)
+                return;
+        }
+        else
+        {
+            var lastEvent = await db.DetectionEvents
+                .Where(x => x.WebsiteUrl == url)
+                .OrderByDescending(x => x.DetectedAt)
+                .ThenByDescending(x => x.Id)
+                .FirstOrDefaultAsync();
+
+            if (lastEvent?.EventType == type && lastEvent.CurrentHash == currentHash)
+                return;
+        }
 
         db.DetectionEvents.Add(new DetectionEvent
         {
@@ -613,7 +740,9 @@ public partial class MainWindow : Window
         CheckButton.IsEnabled = enabled;
         UpdateBaselineButton.IsEnabled = enabled;
         ScanNowButton.IsEnabled = enabled;
-        ReviewAlertsButton.IsEnabled = enabled;
+
+        var hasOpenAlerts = int.TryParse(AlertCountText.Text, out var count) && count > 0;
+        ReviewAlertsButton.IsEnabled = enabled && hasOpenAlerts;
     }
 }
 
