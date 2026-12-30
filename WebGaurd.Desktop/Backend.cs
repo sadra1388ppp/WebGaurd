@@ -111,39 +111,42 @@ public sealed class Backend
         if (urls.Count == 0)
             return "Ready. Add a website to start monitoring.";
 
-        var alertCount = 0;
-        var errorCount = 0;
+        int alertCount = 0;
+        int errorCount = 0;
 
-        await Parallel.ForEachAsync(
-            urls,
-            new ParallelOptions { MaxDegreeOfParallelism = 4 },
-            async (url, cancellationToken) =>
+        foreach (var url in urls)
+        {
+            try
             {
-                try
-                {
-                    var result = await CheckUrlAsync(new Uri(url), false);
+                var result = await CheckUrlAsync(new Uri(url), false);
 
-                    if (result.StartsWith("WEBSITE CHANGED", StringComparison.Ordinal))
-                        Interlocked.Increment(ref alertCount);
-                    else if (result.StartsWith("WEBSITE ERROR", StringComparison.Ordinal) ||
-                             result.StartsWith("WEBSITE CONNECTION ERROR", StringComparison.Ordinal) ||
-                             result.StartsWith("BASELINE REVIEW REQUIRED", StringComparison.Ordinal))
-                        Interlocked.Increment(ref errorCount);
-                }
-                catch
+                if (result.StartsWith("WEBSITE CHANGED", StringComparison.Ordinal))
                 {
-                    Interlocked.Increment(ref errorCount);
+                    alertCount++;
                 }
-            });
+                else if (result.StartsWith("WEBSITE ERROR", StringComparison.Ordinal) ||
+                         result.StartsWith("WEBSITE CONNECTION ERROR", StringComparison.Ordinal) ||
+                         result.StartsWith("BASELINE REVIEW REQUIRED", StringComparison.Ordinal))
+                {
+                    errorCount++;
+                }
+            }
+            catch
+            {
+                errorCount++;
+            }
+        }
 
-        return alertCount > 0
-            ? $"{alertCount} website(s) have detected changes."
-            : errorCount > 0
-                ? $"{errorCount} website(s) need attention."
-                : $"Scan complete. {urls.Count} website(s) checked; no changes detected.";
+        if (alertCount > 0)
+            return $"{alertCount} website(s) have detected changes.";
+
+        if (errorCount > 0)
+            return $"{errorCount} website(s) need attention.";
+
+        return $"Scan complete. {urls.Count} website(s) checked; no changes detected.";
     }
 
-    public async Task<DashboardSnapshot> GetDashboardSnapshotAsync()
+        public async Task<DashboardSnapshot> GetDashboardSnapshotAsync()
     {
         await using var db = new WebGaurdDbContext();
 
@@ -151,26 +154,61 @@ public sealed class Backend
             .OrderByDescending(x => x.LastCheckedAt)
             .ToListAsync();
 
-        var websiteUrls = websites
-            .Select(x => x.Url)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
+        var websiteUrls = websites.Select(x => x.Url).Distinct().ToList();
 
-        var latestDetectionStates = await GetLatestDetectionStatesAsync(db, websiteUrls);
-        var latestConnectivityStates = await GetLatestConnectivityStatesAsync(db, websiteUrls);
-
-        var lastChanges = await db.DetectionEvents
+        // Get the latest detection and connection events for each website.
+        var statusEvents = await db.DetectionEvents
             .Where(x => websiteUrls.Contains(x.WebsiteUrl) &&
-                        x.EventType == "PotentialDefacement")
-            .GroupBy(x => x.WebsiteUrl)
-            .Select(group => new
+                (x.EventType == "BaselineCreated" ||
+                 x.EventType == "BaselineUpdated" ||
+                 x.EventType == "BaselineRequired" ||
+                 x.EventType == "PotentialDefacement" ||
+                 x.EventType == "WebsiteRestored" ||
+                 x.EventType == "WebsiteError" ||
+                 x.EventType == "ConnectionError" ||
+                 x.EventType == "WebsiteHealthy"))
+            .OrderByDescending(x => x.DetectedAt)
+            .ThenByDescending(x => x.Id)
+            .Select(x => new
             {
-                WebsiteUrl = group.Key,
-                DetectedAt = group.Max(x => x.DetectedAt)
+                x.WebsiteUrl,
+                x.EventType,
+                x.DetectedAt
             })
-            .ToDictionaryAsync(x => x.WebsiteUrl, x => x.DetectedAt);
+            .ToListAsync();
 
-        var changedSites = latestDetectionStates.Values.Count(
+        var latestDetectionStates = new Dictionary<string, string>();
+        var latestConnectivityStates = new Dictionary<string, string>();
+        var lastChanges = new Dictionary<string, DateTime>();
+
+        foreach (var item in statusEvents)
+        {
+            if (item.EventType == "BaselineCreated" ||
+                item.EventType == "BaselineUpdated" ||
+                item.EventType == "BaselineRequired" ||
+                item.EventType == "PotentialDefacement" ||
+                item.EventType == "WebsiteRestored")
+            {
+                if (!latestDetectionStates.ContainsKey(item.WebsiteUrl))
+                    latestDetectionStates.Add(item.WebsiteUrl, item.EventType);
+            }
+
+            if (item.EventType == "WebsiteError" ||
+                item.EventType == "ConnectionError" ||
+                item.EventType == "WebsiteHealthy")
+            {
+                if (!latestConnectivityStates.ContainsKey(item.WebsiteUrl))
+                    latestConnectivityStates.Add(item.WebsiteUrl, item.EventType);
+            }
+
+            if (item.EventType == "PotentialDefacement" &&
+                !lastChanges.ContainsKey(item.WebsiteUrl))
+            {
+                lastChanges.Add(item.WebsiteUrl, item.DetectedAt);
+            }
+        }
+
+        int changedSites = latestDetectionStates.Values.Count(
             x => x == "PotentialDefacement");
 
         var events = await db.DetectionEvents
@@ -190,34 +228,43 @@ public sealed class Backend
                         x.EventType != "BaselineUpdated")
             .ToList();
 
-        var websiteRows = websites.Select(site =>
+        var websiteRows = new List<WebsiteRow>();
+
+        foreach (var site in websites)
         {
-            latestDetectionStates.TryGetValue(site.Url, out var detectionState);
-            latestConnectivityStates.TryGetValue(site.Url, out var connectivityState);
+            string state = "Monitoring";
 
-            string state;
-            if (detectionState == "PotentialDefacement")
-                state = "Potential change";
-            else if (detectionState == "BaselineRequired")
-                state = "Baseline required";
-            else if (connectivityState == "WebsiteError" ||
-                     connectivityState == "ConnectionError")
-                state = "Connection issue";
-            else
-                state = "Monitoring";
+            if (latestDetectionStates.TryGetValue(site.Url, out var detectionState))
+            {
+                if (detectionState == "PotentialDefacement")
+                    state = "Potential change";
+                else if (detectionState == "BaselineRequired")
+                    state = "Baseline required";
+            }
 
-            var lastChange = lastChanges.TryGetValue(site.Url, out var changedAt)
-                ? changedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
-                : "No changes";
+            if (state == "Monitoring" &&
+                latestConnectivityStates.TryGetValue(site.Url, out var connectionState))
+            {
+                if (connectionState == "WebsiteError" ||
+                    connectionState == "ConnectionError")
+                {
+                    state = "Connection issue";
+                }
+            }
 
-            return new WebsiteRow
+            string lastChange = "No changes";
+
+            if (lastChanges.TryGetValue(site.Url, out var changedAt))
+                lastChange = changedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+            websiteRows.Add(new WebsiteRow
             {
                 Url = site.Url,
                 Status = state,
                 LastChecked = site.LastCheckedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
                 LastChange = lastChange
-            };
-        }).ToList();
+            });
+        }
 
         return new DashboardSnapshot
         {
@@ -233,7 +280,7 @@ public sealed class Backend
         };
     }
 
-    private async Task<string> CheckUrlAsync(Uri uri, bool updateBaseline)
+        private async Task<string> CheckUrlAsync(Uri uri, bool updateBaseline)
     {
         await using var db = new WebGaurdDbContext();
 
@@ -381,53 +428,9 @@ public sealed class Backend
         return text.Length > 60000 ? text[..60000] : text;
     }
 
-    private static async Task<Dictionary<string, string>> GetLatestDetectionStatesAsync(
-        WebGaurdDbContext db, List<string> websiteUrls)
-    {
-        if (websiteUrls.Count == 0)
-            return new Dictionary<string, string>(StringComparer.Ordinal);
+    
 
-        var states = await db.DetectionEvents
-            .Where(x => websiteUrls.Contains(x.WebsiteUrl) &&
-                (x.EventType == "BaselineCreated" ||
-                 x.EventType == "BaselineUpdated" ||
-                 x.EventType == "BaselineRequired" ||
-                 x.EventType == "PotentialDefacement" ||
-                 x.EventType == "WebsiteRestored"))
-            .OrderByDescending(x => x.DetectedAt)
-            .ThenByDescending(x => x.Id)
-            .Select(x => new { x.WebsiteUrl, x.EventType })
-            .ToListAsync();
-
-        return states
-            .GroupBy(x => x.WebsiteUrl, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().EventType,
-                StringComparer.Ordinal);
-    }
-
-    private static async Task<Dictionary<string, string>> GetLatestConnectivityStatesAsync(
-        WebGaurdDbContext db, List<string> websiteUrls)
-    {
-        if (websiteUrls.Count == 0)
-            return new Dictionary<string, string>(StringComparer.Ordinal);
-
-        var states = await db.DetectionEvents
-            .Where(x => websiteUrls.Contains(x.WebsiteUrl) &&
-                (x.EventType == "WebsiteError" ||
-                 x.EventType == "ConnectionError" ||
-                 x.EventType == "WebsiteHealthy"))
-            .OrderByDescending(x => x.DetectedAt)
-            .ThenByDescending(x => x.Id)
-            .Select(x => new { x.WebsiteUrl, x.EventType })
-            .ToListAsync();
-
-        return states
-            .GroupBy(x => x.WebsiteUrl, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().EventType,
-                StringComparer.Ordinal);
-    }
-
-    private static async Task RecordConnectivityRecoveryAsync(
+        private static async Task RecordConnectivityRecoveryAsync(
         WebGaurdDbContext db, string url, string currentHash)
     {
         var latestConnectivityState = await db.DetectionEvents
@@ -450,55 +453,55 @@ public sealed class Backend
         }
     }
 
-    private static EventRow ToEventRow(DetectionEvent item) => new()
+    private static EventRow ToEventRow(DetectionEvent item)
     {
-        Type = item.EventType switch
-        {
-            "PotentialDefacement" => "Website changed",
-            "WebsiteRestored" => "Website restored",
-            "WebsiteError" or "ConnectionError" => "Connection problem",
-            "WebsiteHealthy" => "Connection restored",
-            "BaselineRequired" => "Baseline approval required",
-            _ => "Monitoring event"
-        },
-        Website = item.WebsiteUrl,
-        Detected = item.DetectedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
-    };
+        string type = "Monitoring event";
 
-    private static async Task AddEventAsync(
+        if (item.EventType == "PotentialDefacement")
+            type = "Website changed";
+        else if (item.EventType == "WebsiteRestored")
+            type = "Website restored";
+        else if (item.EventType == "WebsiteError" ||
+                 item.EventType == "ConnectionError")
+            type = "Connection problem";
+        else if (item.EventType == "WebsiteHealthy")
+            type = "Connection restored";
+        else if (item.EventType == "BaselineRequired")
+            type = "Baseline approval required";
+
+        return new EventRow
+        {
+            Type = type,
+            Website = item.WebsiteUrl,
+            Detected = item.DetectedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+        };
+    }
+
+        private static async Task AddEventAsync(
         WebGaurdDbContext db, string url, string type, string severity,
         string details, string previousHash, string currentHash)
     {
+        var events = db.DetectionEvents.Where(x => x.WebsiteUrl == url);
+
+        // For a possible defacement, compare only with the latest detection state.
         if (type == "PotentialDefacement")
         {
-            var latestDetectionState = await db.DetectionEvents
-                .Where(x => x.WebsiteUrl == url &&
-                    (x.EventType == "BaselineCreated" ||
-                     x.EventType == "BaselineUpdated" ||
-                     x.EventType == "BaselineRequired" ||
-                     x.EventType == "PotentialDefacement" ||
-                     x.EventType == "WebsiteRestored"))
-                .OrderByDescending(x => x.DetectedAt)
-                .ThenByDescending(x => x.Id)
-                .Select(x => new { x.EventType, x.CurrentHash })
-                .FirstOrDefaultAsync();
-
-            if (latestDetectionState?.EventType == "PotentialDefacement" &&
-                latestDetectionState.CurrentHash == currentHash)
-                return;
+            events = events.Where(x =>
+                x.EventType == "BaselineCreated" ||
+                x.EventType == "BaselineUpdated" ||
+                x.EventType == "BaselineRequired" ||
+                x.EventType == "PotentialDefacement" ||
+                x.EventType == "WebsiteRestored");
         }
-        else
-        {
-            var lastEvent = await db.DetectionEvents
-                .Where(x => x.WebsiteUrl == url)
-                .OrderByDescending(x => x.DetectedAt)
-                .ThenByDescending(x => x.Id)
-                .Select(x => new { x.EventType, x.CurrentHash })
-                .FirstOrDefaultAsync();
 
-            if (lastEvent?.EventType == type && lastEvent.CurrentHash == currentHash)
-                return;
-        }
+        var lastEvent = await events
+            .OrderByDescending(x => x.DetectedAt)
+            .ThenByDescending(x => x.Id)
+            .Select(x => new { x.EventType, x.CurrentHash })
+            .FirstOrDefaultAsync();
+
+        if (lastEvent?.EventType == type && lastEvent.CurrentHash == currentHash)
+            return;
 
         db.DetectionEvents.Add(new DetectionEvent
         {
@@ -513,7 +516,7 @@ public sealed class Backend
         });
     }
 
-    private static async Task PrepareDatabaseAsync(WebGaurdDbContext db)
+        private static async Task PrepareDatabaseAsync(WebGaurdDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
 
@@ -527,9 +530,15 @@ public sealed class Backend
         }
     }
 
-    private static string HashText(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
-}
+    private static string HashText(string value)
+    {
+        byte[] textBytes = Encoding.UTF8.GetBytes(value);
+        byte[] hashBytes = SHA256.HashData(textBytes);
+
+        return Convert.ToHexString(hashBytes);
+    }
+
+    }
 
 public sealed class DatabaseInfo
 {
