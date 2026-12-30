@@ -471,6 +471,7 @@ public partial class MainWindow : Window
                          x.EventType == "WebsiteRestored"))
                     .OrderByDescending(x => x.DetectedAt)
                     .ThenByDescending(x => x.Id)
+                    .Select(x => new { x.EventType, x.CurrentHash })
                     .FirstOrDefaultAsync();
 
                 if (latestDetectionState?.EventType == "PotentialDefacement")
@@ -608,12 +609,18 @@ public partial class MainWindow : Window
                 .ToDictionaryAsync(x => x.WebsiteUrl, x => x.DetectedAt);
 
             var changedSites = latestDetectionStates.Values.Count(
-                x => x.EventType == "PotentialDefacement");
+                x => x == "PotentialDefacement");
 
             var events = await db.DetectionEvents
                 .OrderByDescending(x => x.DetectedAt)
                 .ThenByDescending(x => x.Id)
                 .Take(500)
+                .Select(x => new DetectionEvent
+                {
+                    WebsiteUrl = x.WebsiteUrl,
+                    EventType = x.EventType,
+                    DetectedAt = x.DetectedAt
+                })
                 .ToListAsync();
 
             var visibleEvents = events
@@ -636,12 +643,12 @@ public partial class MainWindow : Window
                 latestConnectivityStates.TryGetValue(site.Url, out var connectivityState);
 
                 string state;
-                if (detectionState?.EventType == "PotentialDefacement")
+                if (detectionState == "PotentialDefacement")
                     state = "Potential change";
-                else if (detectionState?.EventType == "BaselineRequired")
+                else if (detectionState == "BaselineRequired")
                     state = "Baseline required";
-                else if (connectivityState?.EventType == "WebsiteError" ||
-                         connectivityState?.EventType == "ConnectionError")
+                else if (connectivityState == "WebsiteError" ||
+                         connectivityState == "ConnectionError")
                     state = "Connection issue";
                 else
                     state = "Monitoring";
@@ -676,11 +683,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private static async Task<Dictionary<string, DetectionEvent>> GetLatestDetectionStatesAsync(
+    private static async Task<Dictionary<string, string>> GetLatestDetectionStatesAsync(
         WebGaurdDbContext db, List<string> websiteUrls)
     {
         if (websiteUrls.Count == 0)
-            return new Dictionary<string, DetectionEvent>(StringComparer.Ordinal);
+            return new Dictionary<string, string>(StringComparer.Ordinal);
 
         var states = await db.DetectionEvents
             .Where(x => websiteUrls.Contains(x.WebsiteUrl) &&
@@ -691,18 +698,19 @@ public partial class MainWindow : Window
                  x.EventType == "WebsiteRestored"))
             .OrderByDescending(x => x.DetectedAt)
             .ThenByDescending(x => x.Id)
+            .Select(x => new { x.WebsiteUrl, x.EventType })
             .ToListAsync();
 
         return states
             .GroupBy(x => x.WebsiteUrl, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            .ToDictionary(group => group.Key, group => group.First().EventType, StringComparer.Ordinal);
     }
 
-    private static async Task<Dictionary<string, DetectionEvent>> GetLatestConnectivityStatesAsync(
+    private static async Task<Dictionary<string, string>> GetLatestConnectivityStatesAsync(
         WebGaurdDbContext db, List<string> websiteUrls)
     {
         if (websiteUrls.Count == 0)
-            return new Dictionary<string, DetectionEvent>(StringComparer.Ordinal);
+            return new Dictionary<string, string>(StringComparer.Ordinal);
 
         var states = await db.DetectionEvents
             .Where(x => websiteUrls.Contains(x.WebsiteUrl) &&
@@ -711,11 +719,12 @@ public partial class MainWindow : Window
                  x.EventType == "WebsiteHealthy"))
             .OrderByDescending(x => x.DetectedAt)
             .ThenByDescending(x => x.Id)
+            .Select(x => new { x.WebsiteUrl, x.EventType })
             .ToListAsync();
 
         return states
             .GroupBy(x => x.WebsiteUrl, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            .ToDictionary(group => group.Key, group => group.First().EventType, StringComparer.Ordinal);
     }
 
     private static async Task RecordConnectivityRecoveryAsync(
@@ -728,6 +737,7 @@ public partial class MainWindow : Window
                  x.EventType == "WebsiteHealthy"))
             .OrderByDescending(x => x.DetectedAt)
             .ThenByDescending(x => x.Id)
+            .Select(x => new { x.EventType, x.CurrentHash })
             .FirstOrDefaultAsync();
 
         if (latestConnectivityState is not null &&
@@ -771,6 +781,7 @@ public partial class MainWindow : Window
                      x.EventType == "WebsiteRestored"))
                 .OrderByDescending(x => x.DetectedAt)
                 .ThenByDescending(x => x.Id)
+                .Select(x => new { x.EventType, x.CurrentHash })
                 .FirstOrDefaultAsync();
 
             if (latestDetectionState?.EventType == "PotentialDefacement" &&
@@ -783,6 +794,7 @@ public partial class MainWindow : Window
                 .Where(x => x.WebsiteUrl == url)
                 .OrderByDescending(x => x.DetectedAt)
                 .ThenByDescending(x => x.Id)
+                .Select(x => new { x.EventType, x.CurrentHash })
                 .FirstOrDefaultAsync();
 
             if (lastEvent?.EventType == type && lastEvent.CurrentHash == currentHash)
