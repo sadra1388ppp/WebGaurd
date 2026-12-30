@@ -19,29 +19,11 @@
         <SolidColorBrush x:Key="TextSecondary" Color="#718096" />
         <SolidColorBrush x:Key="BorderBrushSoft" Color="#E7ECF4" />
 
-        <DropShadowEffect x:Key="CardShadow"
-                          Color="#17243B"
-                          BlurRadius="22"
-                          ShadowDepth="4"
-                          Opacity="0.055" />
-        <DropShadowEffect x:Key="CardShadowHover"
-                          Color="#17243B"
-                          BlurRadius="26"
-                          ShadowDepth="6"
-                          Opacity="0.10" />
-
         <Style x:Key="CardStyle" TargetType="{x:Type Border}">
             <Setter Property="Background" Value="White" />
             <Setter Property="BorderBrush" Value="#E7ECF4" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="16" />
-            <Setter Property="Effect" Value="{StaticResource CardShadow}" />
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="BorderBrush" Value="#D9E4F6" />
-                    <Setter Property="Effect" Value="{StaticResource CardShadowHover}" />
-                </Trigger>
-            </Style.Triggers>
+            <Setter Property="CornerRadius" Value="12" />
         </Style>
 
         <Style x:Key="EyebrowText" TargetType="{x:Type TextBlock}">
@@ -82,7 +64,7 @@
                     <ControlTemplate TargetType="{x:Type Button}">
                         <Border x:Name="ButtonSurface"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="9"
+                                CornerRadius="8"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center"
@@ -90,24 +72,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Trigger.EnterActions>
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="ButtonSurface"
-                                                             Storyboard.TargetProperty="Opacity"
-                                                             To="0.88" Duration="0:0:0.12" />
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </Trigger.EnterActions>
-                                <Trigger.ExitActions>
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="ButtonSurface"
-                                                             Storyboard.TargetProperty="Opacity"
-                                                             To="1" Duration="0:0:0.12" />
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </Trigger.ExitActions>
+                                <Setter TargetName="ButtonSurface" Property="Opacity" Value="0.88" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ButtonSurface" Property="Opacity" Value="0.76" />
@@ -281,13 +246,7 @@
         </Grid.ColumnDefinitions>
 
         <!-- SIDEBAR -->
-        <Border Grid.Column="0">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#111C2E" Offset="0" />
-                    <GradientStop Color="#17253B" Offset="1" />
-                </LinearGradientBrush>
-            </Border.Background>
+        <Border Grid.Column="0" Background="#142238">
             <Grid Margin="22,26,22,22">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -297,16 +256,7 @@
 
                 <StackPanel Grid.Row="0" Margin="0,0,0,45">
                     <StackPanel Orientation="Horizontal">
-                        <Border Width="44" Height="44" CornerRadius="13">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#6090FF" Offset="0" />
-                                    <GradientStop Color="#315FE5" Offset="1" />
-                                </LinearGradientBrush>
-                            </Border.Background>
-                            <Border.Effect>
-                                <DropShadowEffect Color="#4778F5" BlurRadius="18" ShadowDepth="3" Opacity="0.22" />
-                            </Border.Effect>
+                        <Border Width="44" Height="44" CornerRadius="10" Background="#315FE5">
                             <TextBlock Text="W"
                                        Foreground="White"
                                        FontSize="26"
@@ -504,14 +454,14 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="OPEN ALERTS" Style="{StaticResource EyebrowText}" />
+                                    <TextBlock Text="SITES WITH CHANGES" Style="{StaticResource EyebrowText}" />
                                     <TextBlock x:Name="AlertCountText"
                                                Text="0"
                                                FontSize="31"
                                                FontWeight="Bold"
                                                Foreground="#D95757"
                                                Margin="0,8,0,1" />
-                                    <TextBlock Text="Changes awaiting review"
+                                    <TextBlock Text="Detected since monitoring began"
                                                FontSize="10"
                                                Foreground="#94A0B1" />
                                 </StackPanel>
@@ -574,7 +524,7 @@
                                 <Grid Margin="0,0,0,13">
                                     <StackPanel>
                                         <TextBlock Text="Recent activity" Style="{StaticResource SectionTitle}" />
-                                        <TextBlock Text="The latest security events detected by WebGaurd"
+                                        <TextBlock Text="Latest website status changes"
                                                    FontSize="10" Foreground="#929EB0" Margin="0,4,0,0" />
                                     </StackPanel>
                                     <TextBlock Text="LATEST 8"
@@ -586,26 +536,17 @@
                                 </Grid>
                                 <DataGrid x:Name="DashboardEventsGrid" Grid.Row="1">
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Header="DETECTED" Binding="{Binding Detected}" Width="1.25*" />
-                                        <DataGridTextColumn Header="EVENT" Binding="{Binding Type}" Width="1.2*" />
+                                        <DataGridTextColumn Header="DATE" Binding="{Binding Detected}" Width="1.25*" />
+                                        <DataGridTextColumn Header="RESULT" Binding="{Binding Type}" Width="1.3*" />
                                         <DataGridTextColumn Header="WEBSITE" Binding="{Binding Website}" Width="2*" />
-                                        <DataGridTextColumn Header="LEVEL" Binding="{Binding Severity}" Width="0.8*" />
                                     </DataGrid.Columns>
                                 </DataGrid>
                             </Grid>
                         </Border>
 
                         <StackPanel Grid.Column="2">
-                            <Border CornerRadius="16" Padding="20" Margin="0,0,0,14">
-                                <Border.Background>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                        <GradientStop Color="#263F70" Offset="0" />
-                                        <GradientStop Color="#182943" Offset="1" />
-                                    </LinearGradientBrush>
-                                </Border.Background>
-                                <Border.Effect>
-                                    <DropShadowEffect Color="#20385F" BlurRadius="22" ShadowDepth="5" Opacity="0.12" />
-                                </Border.Effect>
+                            <Border CornerRadius="12" Padding="20" Margin="0,0,0,14"
+                                    Background="#263F70">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal">
                                         <Ellipse Width="7" Height="7" Fill="#4BE0A7" Margin="0,0,8,0" />
@@ -801,17 +742,32 @@
                     </Grid>
 
                     <Grid Grid.Row="1" Margin="0,0,0,13">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Text="MONITORED WEBSITES" Style="{StaticResource EyebrowText}" />
-                            <TextBlock Text="Your monitoring list"
-                                       FontSize="13" FontWeight="SemiBold" Foreground="#34445D" Margin="0,4,0,0" />
+                            <TextBlock Text="WEBSITE LIST" Style="{StaticResource EyebrowText}" />
+                            <TextBlock Text="Add a site, select it to remove it, or scan all saved sites."
+                                       FontSize="12" Foreground="#66758B" Margin="0,5,0,0" />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button Content="+   Add Website"
-                                    Click="DetectorNav_Click"
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBox x:Name="WebsiteUrlInput"
+                                     Width="270"
+                                     Height="38"
+                                     VerticalContentAlignment="Center"
+                                     ToolTip="Enter a full HTTP or HTTPS website address"
+                                     Margin="0,0,8,0" />
+                            <Button x:Name="AddWebsiteButton"
+                                    Content="Add Website"
+                                    Click="AddWebsite_Click"
                                     Style="{StaticResource PrimaryButton}" />
+                            <Button x:Name="RemoveWebsiteButton"
+                                    Content="Remove Selected"
+                                    Click="RemoveWebsite_Click"
+                                    Style="{StaticResource SecondaryButton}" />
                             <Button x:Name="ScanNowButton"
-                                    Content="↻   Scan All"
+                                    Content="Scan All"
                                     Click="ScanNow_Click"
                                     Style="{StaticResource SecondaryButton}"
                                     Margin="0" />
@@ -821,9 +777,10 @@
                     <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="8">
                         <DataGrid x:Name="WebsitesGrid">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="WEBSITE" Binding="{Binding Url}" Width="3*" />
-                                <DataGridTextColumn Header="CURRENT STATUS" Binding="{Binding Status}" Width="1.35*" />
-                                <DataGridTextColumn Header="LAST CHECKED" Binding="{Binding LastChecked}" Width="1.4*" />
+                                <DataGridTextColumn Header="WEBSITE" Binding="{Binding Url}" Width="2.5*" />
+                                <DataGridTextColumn Header="STATUS" Binding="{Binding Status}" Width="1.1*" />
+                                <DataGridTextColumn Header="LAST CHECKED" Binding="{Binding LastChecked}" Width="1.3*" />
+                                <DataGridTextColumn Header="LAST CHANGE" Binding="{Binding LastChange}" Width="1.4*" />
                             </DataGrid.Columns>
                         </DataGrid>
                     </Border>
@@ -843,13 +800,13 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel>
                             <TextBlock Text="Event History" Style="{StaticResource PageTitle}" />
-                            <TextBlock Text="A timeline of detected changes and monitoring issues."
+                            <TextBlock Text="See which websites changed and when."
                                        Style="{StaticResource PageSubtitle}" />
                         </StackPanel>
-                        <Button x:Name="ReviewAlertsButton"
+                        <Button x:Name="ClearHistoryButton"
                                 Grid.Column="1"
-                                Content="✓   Mark Alerts Reviewed"
-                                Click="ReviewAlerts_Click"
+                                Content="Clear History"
+                                Click="ClearHistory_Click"
                                 Style="{StaticResource SecondaryButton}"
                                 VerticalAlignment="Center"
                                 Margin="0" />
@@ -858,12 +815,9 @@
                     <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="8">
                         <DataGrid x:Name="AllEventsGrid">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="DETECTED" Binding="{Binding Detected}" Width="1.2*" />
-                                <DataGridTextColumn Header="SEVERITY" Binding="{Binding Severity}" Width="0.85*" />
-                                <DataGridTextColumn Header="EVENT" Binding="{Binding Type}" Width="1.25*" />
-                                <DataGridTextColumn Header="WEBSITE" Binding="{Binding Website}" Width="2*" />
-                                <DataGridTextColumn Header="DETAILS" Binding="{Binding Details}" Width="3*" />
-                                <DataGridTextColumn Header="REVIEW" Binding="{Binding Review}" Width="0.8*" />
+                                <DataGridTextColumn Header="DATE AND TIME" Binding="{Binding Detected}" Width="1.4*" />
+                                <DataGridTextColumn Header="RESULT" Binding="{Binding Type}" Width="1.4*" />
+                                <DataGridTextColumn Header="WEBSITE" Binding="{Binding Website}" Width="3*" />
                             </DataGrid.Columns>
                         </DataGrid>
                     </Border>
