@@ -158,7 +158,7 @@ public partial class MainWindow : Window
 
             StatusText.Text = $"Connected to {database}. {count} website(s) saved.";
 
-            if (count > 0)
+            if (count > 0 && AutoMonitoringToggle.IsChecked == true)
                 await MonitorSavedWebsitesAsync();
         }
         catch (Exception ex)
@@ -420,15 +420,19 @@ public partial class MainWindow : Window
     private static string BuildDifference(string previous, string current)
     {
         var oldLines = previous.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(x => x.Trim()).Where(x => x.Length > 0).Distinct().ToList();
+            .Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
         var newLines = current.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(x => x.Trim()).Where(x => x.Length > 0).Distinct().ToList();
+            .Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
 
         var removed = oldLines.Except(newLines, StringComparer.Ordinal).Take(8).ToList();
         var added = newLines.Except(oldLines, StringComparer.Ordinal).Take(8).ToList();
 
         if (removed.Count == 0 && added.Count == 0)
-            return "The visible text is unchanged, but the HTTP response, redirect, or content type changed.";
+        {
+            return oldLines.SequenceEqual(newLines, StringComparer.Ordinal)
+                ? "The visible text is unchanged, but the HTTP response, redirect, or content type changed."
+                : "The visible text order or repeated content changed.";
+        }
 
         var result = "REMOVED CONTENT:\n" +
             (removed.Count == 0 ? "- Nothing detected" : string.Join("\n", removed.Select(x => "- " + x))) +
