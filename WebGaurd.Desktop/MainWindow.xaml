@@ -741,23 +741,17 @@
                         </StackPanel>
                     </Grid>
 
-                    <Grid Grid.Row="1" Margin="0,0,0,13">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="WEBSITE LIST" Style="{StaticResource EyebrowText}" />
-                            <TextBlock Text="Add a site, select it to remove it, or scan all saved sites."
-                                       FontSize="12" Foreground="#66758B" Margin="0,5,0,0" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Grid.Row="1" Margin="0,0,0,13">
+                        <TextBlock Text="WEBSITE LIST" Style="{StaticResource EyebrowText}" />
+                        <TextBlock Text="Add a site, select it to remove it, or scan all saved sites."
+                                   FontSize="12" Foreground="#66758B" Margin="0,5,0,10" />
+                        <WrapPanel>
                             <TextBox x:Name="WebsiteUrlInput"
-                                     Width="270"
+                                     Width="300"
                                      Height="38"
                                      VerticalContentAlignment="Center"
                                      ToolTip="Enter a full HTTP or HTTPS website address"
-                                     Margin="0,0,8,0" />
+                                     Margin="0,0,8,8" />
                             <Button x:Name="AddWebsiteButton"
                                     Content="Add Website"
                                     Click="AddWebsite_Click"
@@ -771,8 +765,8 @@
                                     Click="ScanNow_Click"
                                     Style="{StaticResource SecondaryButton}"
                                     Margin="0" />
-                        </StackPanel>
-                    </Grid>
+                        </WrapPanel>
+                    </StackPanel>
 
                     <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="8">
                         <DataGrid x:Name="WebsitesGrid">
